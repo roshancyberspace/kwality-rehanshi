@@ -509,6 +509,69 @@ class PartnerController extends CrudController
         ]);
     }
 
+    /**
+     * Updates only the details printed on the vendor ID card (does not touch publish state or other membership fields).
+     */
+    public function updateIdCard(Request $request, Partner $partner)
+    {
+        $data = $request->validate([
+            'id_card_no' => ['nullable', 'string', 'max:80'],
+            'designation' => ['nullable', 'string', 'max:120'],
+            'member_since' => ['nullable', 'date'],
+            'valid_until' => ['nullable', 'date', 'after_or_equal:member_since'],
+            'date_of_birth' => ['nullable', 'date', 'before:today'],
+            'blood_group' => ['nullable', 'string', 'in:A+,A-,B+,B-,AB+,AB-,O+,O-'],
+            'gender' => ['nullable', 'string', 'in:Male,Female,Other'],
+        ]);
+
+        $metadata = $partner->metadata ?? [];
+        $existing = $metadata['membership'] ?? [];
+
+        $metadata['membership'] = array_merge($existing, [
+            'id_card_no' => $data['id_card_no'] ?? null ?: ($existing['id_card_no'] ?? 'RHC-ID-'.str_pad((string) $partner->id, 5, '0', STR_PAD_LEFT)),
+            'designation' => $data['designation'] ?? null,
+            'member_since' => $data['member_since'] ?? null,
+            'valid_until' => $data['valid_until'] ?? null,
+            'updated_at' => now()->toISOString(),
+        ]);
+
+        foreach (['date_of_birth', 'blood_group', 'gender'] as $key) {
+            $metadata[$key] = $data[$key] ?? null;
+        }
+
+        $partner->update(['metadata' => $metadata]);
+
+        return response()->json([
+            'message' => 'ID card details updated successfully.',
+            'partner' => $partner->fresh(),
+        ]);
+    }
+
+    /**
+     * Returns the partner's profile photo as a data URL so the ID card can be rendered to a PDF in the browser
+     * without cross-origin canvas restrictions. Same file that is already publicly served from /profile-pictures.
+     */
+    public function profilePictureData(Partner $partner)
+    {
+        $path = (string) ($partner->profile_picture ?? '');
+        $path = ltrim(parse_url($path, PHP_URL_PATH) ?: $path, '/');
+        $full = $path !== '' ? realpath(public_path($path)) : false;
+        $root = realpath(public_path());
+
+        if (! $full || ! $root || ! str_starts_with($full, $root) || ! is_file($full)) {
+            return response()->json(['data_url' => null]);
+        }
+
+        $mime = mime_content_type($full) ?: 'image/jpeg';
+        if (! str_starts_with($mime, 'image/') || filesize($full) > 5 * 1024 * 1024) {
+            return response()->json(['data_url' => null]);
+        }
+
+        return response()->json([
+            'data_url' => 'data:'.$mime.';base64,'.base64_encode(file_get_contents($full)),
+        ]);
+    }
+
     public function uploadProfilePicture(Request $request, Partner $partner)
     {
         $request->validate([

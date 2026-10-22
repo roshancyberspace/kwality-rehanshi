@@ -485,10 +485,16 @@ function ProfilePage({
   const saveProfile = async () => {
     if (!profileForm.name.trim()) return
 
+    const newEmail = profileUser.email ? profileUser.email : profileForm.email.trim().toLowerCase()
+    if (newEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) {
+      notify('Please enter a valid email address or leave it blank.', { tone: 'error' })
+      return
+    }
+
     const nextUser = {
       ...profileUser,
       address: profileForm.address.trim(),
-      email: profileUser.email,
+      email: newEmail || null,
       name: profileForm.name.trim(),
       phone: profileUser.phone,
       status: profileUser.status || 'Active',
@@ -507,7 +513,11 @@ function ProfilePage({
       setProfileOverride(savedUser)
       await onLogin?.(savedUser)
       notify('Profile updated successfully.', { tone: 'success' })
-    } catch {
+    } catch (error) {
+      if (error?.errors?.email?.[0]) {
+        notify(error.errors.email[0], { tone: 'error' })
+        return
+      }
       setProfileOverride(nextUser)
       await onLogin?.(nextUser)
       notify('Profile saved locally. Sync may be pending.', { tone: 'info' })
@@ -1014,11 +1024,19 @@ function ProfilePage({
               <label className="block">
                 <span className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Email
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold normal-case tracking-normal text-slate-500">Read only</span>
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold normal-case tracking-normal text-slate-500">
+                    {profileUser.email ? 'Read only' : 'Optional'}
+                  </span>
                 </span>
                 <input
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-500 outline-none cursor-not-allowed"
-                  readOnly
+                  className={`w-full rounded-lg border px-3 py-2.5 text-sm font-medium outline-none ${
+                    profileUser.email
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500'
+                      : 'border-slate-200 bg-white text-slate-800 focus:border-[#003F86]'
+                  }`}
+                  onChange={(event) => setProfileForm((current) => ({ ...current, email: event.target.value }))}
+                  placeholder="Add your email (optional)"
+                  readOnly={Boolean(profileUser.email)}
                   type="email"
                   value={profileForm.email}
                 />

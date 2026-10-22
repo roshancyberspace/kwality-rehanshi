@@ -86,6 +86,26 @@ class CustomerController extends CrudController
     {
         $customer = CustomerProfile::findOrFail($id);
         $data = $this->mergeCustomerMetadata($request, $this->validatedData($request), $customer->metadata ?? []);
+
+        // Email is optional; when one is added/changed it must not belong to another customer.
+        if (array_key_exists('email', $data)) {
+            $data['email'] = filled($data['email']) ? strtolower(trim($data['email'])) : null;
+
+            if ($data['email'] !== null && $data['email'] !== strtolower((string) $customer->email)) {
+                $taken = CustomerProfile::query()
+                    ->where('id', '!=', $customer->id)
+                    ->whereRaw('LOWER(email) = ?', [$data['email']])
+                    ->exists();
+
+                if ($taken) {
+                    return response()->json([
+                        'message' => 'This email is already registered with another account.',
+                        'errors' => ['email' => ['This email is already registered with another account.']],
+                    ], 422);
+                }
+            }
+        }
+
         $customer->update($data);
 
         return response()->json($this->publicCustomer($customer->fresh()));

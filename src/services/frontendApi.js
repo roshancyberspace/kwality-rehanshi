@@ -306,7 +306,7 @@ export const frontendApi = {
   },
   sendCustomerSignupOtp: async ({ email, name, phone }) => requestJson('/customers/register/send-otp', {
     body: JSON.stringify({
-      email: String(email || '').trim(),
+      email: String(email || '').trim() || undefined,
       name: String(name || '').trim(),
       phone: String(phone || '').trim(),
     }),
@@ -324,7 +324,7 @@ export const frontendApi = {
   customerSignup: async ({ email, name, password, phone, signupToken, signup_token }) => {
     const customer = await requestJson('/customers/register', {
       body: JSON.stringify({
-        email: String(email || '').trim(),
+        email: String(email || '').trim() || undefined,
         name: String(name || '').trim(),
         password,
         phone: String(phone || '').trim(),

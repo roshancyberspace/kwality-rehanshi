@@ -114,6 +114,7 @@ export const moduleConfigs = {
   'Vendor Jobs': {
     endpoint: '/vendor-jobs',
     title: 'Vendor Jobs',
+    statusGroupTabs: true,
     subtitle: 'Assigned job queue shown on the vendor dashboard.',
     fields: [
       { name: 'job_no', label: 'Job no' },
@@ -550,6 +551,7 @@ export const moduleConfigs = {
   Bookings: {
     endpoint: '/bookings',
     title: 'Bookings / Orders',
+    statusGroupTabs: true,
     subtitle: 'Complete order management with status, payment and assignment controls.',
     fields: [
       { name: 'booking_no', label: 'Booking no' },
@@ -642,9 +644,9 @@ export const moduleConfigs = {
       { name: 'commission', label: 'Commission', type: 'number', hidden: true },
       { name: 'pending', label: 'Pending amount', type: 'number' },
       { name: 'paid', label: 'Paid', type: 'number' },
-      { name: 'status', label: 'Status', type: 'select', options: ['Pending', 'Paid', 'Hold', 'Rejected'] },
+      { name: 'status', label: 'Status', type: 'select', options: ['Pending', 'Processing', 'Paid', 'Failed', 'Hold', 'Rejected'] },
     ],
-    columns: [['partner_name', 'Partner'], ['jobs', 'Jobs'], ['earnings', 'Earnings'], ['commission', 'Commission'], ['pending', 'Pending'], ['paid', 'Paid'], ['status', 'Status']],
+    columns: [['partner_name', 'Partner'], ['booking_no', 'Booking'], ['jobs', 'Jobs'], ['earnings', 'Earnings'], ['commission', 'Commission'], ['pending', 'Pending'], ['paid', 'Paid'], ['status', 'Status'], ['paypal_status', 'PayPal'], ['paypal_transaction_id', 'PayPal ref']],
   },
   'Vendor Wallet': {
     endpoint: '/vendor-wallets',

@@ -139,6 +139,76 @@ class SupportTicketController extends CrudController
     }
 
     /**
+     * Authenticated vendor raises a help request with optional screenshots.
+     * Identity comes from the auth token, never from the client.
+     */
+    public function raiseFromPartner(Request $request)
+    {
+        $partner = $request->user();
+
+        $data = $request->validate([
+            'subject' => ['nullable', 'string', 'max:255'],
+            'message' => ['required', 'string', 'min:5', 'max:2000'],
+            'images' => ['nullable', 'array', 'max:5'],
+            'images.*' => ['image', 'max:5120'],
+        ]);
+
+        $directory = 'support-tickets-images';
+        $destination = public_path($directory);
+        if (! is_dir($destination)) {
+            mkdir($destination, 0755, true);
+        }
+
+        $images = [];
+        foreach ($request->file('images', []) as $file) {
+            $filename = $file->hashName();
+            $file->move($destination, $filename);
+            $images[] = url('/'.$directory.'/'.$filename);
+        }
+
+        $ticket = SupportTicket::create([
+            'ticket_no' => $this->nextTicketNo(),
+            'name' => $partner->name ?: 'Vendor',
+            'type' => 'Vendor Help',
+            'subject' => $data['subject'] ?: \Illuminate\Support\Str::limit($data['message'], 80),
+            'priority' => 'Medium',
+            'status' => 'Open',
+            'metadata' => [
+                'description' => $data['message'],
+                'phone' => $partner->phone,
+                'email' => $partner->email,
+                'partner_id' => $partner->id,
+                'image' => $images[0] ?? null,
+                'images' => $images,
+                'source' => 'vendor_help',
+            ],
+        ]);
+
+        \App\Models\AdminNotification::create([
+            'channel' => 'Support',
+            'audience' => 'Super Admin',
+            'title' => 'New vendor help request',
+            'message' => ($partner->name ?: 'A vendor').": {$ticket->subject}",
+            'status' => 'Sent',
+            'sent_at' => now(),
+            'metadata' => ['ticket_no' => $ticket->ticket_no, 'partner_id' => $partner->id, 'related_type' => 'SupportTicket'],
+        ]);
+
+        return response()->json($ticket->fresh(), 201);
+    }
+
+    public function partnerTickets(Request $request)
+    {
+        return response()->json(
+            SupportTicket::query()
+                ->where('metadata->partner_id', $request->user()->id)
+                ->latest('id')
+                ->limit(50)
+                ->get()
+        );
+    }
+
+    /**
      * Public Contact Us inquiry submission.
      * Creates a support ticket and sends emails to both customer (if email provided) and admin.
      */

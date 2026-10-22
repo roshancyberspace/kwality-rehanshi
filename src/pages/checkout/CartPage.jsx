@@ -361,10 +361,22 @@ function CartPage({
       onRequireLogin?.()
       return
     }
+    const isMobileViewport = window.matchMedia('(max-width: 1023px)').matches
+    if (isMobileViewport && !currentSelectedAddress) {
+      setAddressModalStep(savedAddresses.length ? 'list' : 'location_search')
+      setIsAddressModalOpen(true)
+      return
+    }
     setIsSlotModalOpen(true)
   }
 
   const handleConfirmSlotsAndCheckout = (newSlots) => {
+    if (window.matchMedia('(max-width: 1023px)').matches && !currentSelectedAddress) {
+      setIsSlotModalOpen(false)
+      setAddressModalStep(savedAddresses.length ? 'list' : 'location_search')
+      setIsAddressModalOpen(true)
+      return
+    }
     setSelectedSlots(newSlots)
     window.localStorage.setItem('rehanshi_selected_slots', JSON.stringify(newSlots))
     window.history.pushState({}, '', '/checkout')

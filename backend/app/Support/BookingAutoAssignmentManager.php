@@ -399,7 +399,35 @@ class BookingAutoAssignmentManager
         ]);
 
         $booking = $booking->fresh();
-        app(PushNotificationService::class)->sendBookingAssigned($partner, $booking, $vendorJob);
+        $sendVendorPush = function () use ($partner, $booking, $vendorJob, $automatic) {
+            try {
+                $notification = app(PushNotificationService::class)
+                    ->sendBookingAssigned($partner->fresh() ?? $partner, $booking, $vendorJob);
+
+                Log::info('Vendor assignment push dispatched', [
+                    'booking_id' => $booking->id,
+                    'partner_id' => $partner->id,
+                    'mode' => $automatic ? 'auto' : 'manual',
+                    'status' => $notification?->status,
+                    'delivery_report' => data_get($notification?->metadata, 'delivery_report'),
+                ]);
+            } catch (Throwable $exception) {
+                Log::error('Vendor assignment push failed', [
+                    'booking_id' => $booking->id,
+                    'partner_id' => $partner->id,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        };
+
+        // Send only after the surrounding assignment transaction commits, so a
+        // push failure can never roll back the assignment (and vice versa).
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($sendVendorPush);
+        } else {
+            $sendVendorPush();
+        }
+
         app(WalletManager::class)->syncBooking($booking);
         app(BookingCustomerMailer::class)->sendStatusUpdate($booking, $previousStatus);
 

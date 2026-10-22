@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Models\Payout;
 use App\Models\Partner;
 use App\Models\WalletTransaction;
+use App\Support\PayPalPayoutService;
 use App\Support\WalletManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +68,27 @@ class PayoutController extends CrudController
         });
 
         return response()->json($record, 201);
+    }
+
+    /** Admin: (re)send a pending or failed vendor payout through PayPal. */
+    public function paypalRetry(int|string $id)
+    {
+        $service = app(PayPalPayoutService::class);
+        $payout = Payout::findOrFail($id);
+
+        if ($payout->status === 'Paid') {
+            return response()->json(['message' => 'This payout is already paid.'], 422);
+        }
+
+        $payout = $service->send($service->prepareRetry($payout));
+
+        return response()->json($payout);
+    }
+
+    /** Admin: pull the latest PayPal status for a sent payout. */
+    public function paypalRefresh(int|string $id)
+    {
+        return response()->json(app(PayPalPayoutService::class)->refresh(Payout::findOrFail($id)));
     }
 
     public function update(Request $request, int|string $id)

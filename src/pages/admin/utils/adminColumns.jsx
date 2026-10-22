@@ -126,7 +126,7 @@ function TableThumbnail({ isPerson, name, src }) {
   )
 }
 
-export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChangeUserPasswords, onApproveKyc, onBookingCancel, onBookingDetails, onChangeUserPassword, onCustomerDetails, onDelete, onEdit, onPartnerAvailabilityChange, onPartnerStatusChange, onRejectKyc, onView, onViewMetadata, onViewNotificationReport, onViewPermissions }) => [
+export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChangeUserPasswords, onApproveKyc, onBookingCancel, onBookingDetails, onChangeUserPassword, onCustomerDetails, onDelete, onEdit, onPartnerAvailabilityChange, onPartnerStatusChange, onPayoutPaypal, onRejectKyc, onView, onViewMetadata, onViewNotificationReport, onViewPermissions }) => [
   ...config.columns.map(([key, label, className]) => ({
     key,
     label,
@@ -349,6 +349,22 @@ export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChan
                 <path d="M12 3v12" />
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 21h14" />
+              </svg>
+            </ActionIconButton>
+          )}
+          {config.endpoint === '/payouts' && row.metadata?.paypal && row.status !== 'Paid' && (
+            <ActionIconButton isLoading={actionLoadingId === 'action'} label={row.paypal_error ? `Retry PayPal (${row.paypal_error})` : 'Retry PayPal payout'} onClick={() => onPayoutPaypal(row, 'retry')}>
+              <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </ActionIconButton>
+          )}
+          {config.endpoint === '/payouts' && row.metadata?.paypal?.batch_id && row.status !== 'Paid' && (
+            <ActionIconButton isLoading={actionLoadingId === 'action'} label="Check PayPal status" onClick={() => onPayoutPaypal(row, 'refresh')}>
+              <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
               </svg>
             </ActionIconButton>
           )}

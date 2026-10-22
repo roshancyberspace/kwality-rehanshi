@@ -56,6 +56,25 @@ export const vendorApi = {
       password: body?.password,
     },
   }),
+  sendPasswordOtp: async (login) => request('/partners/password/send-otp', {
+    method: 'POST',
+    body: { login: normalizeVendorLogin(login) },
+  }),
+  verifyPasswordOtp: async (login, otp) => request('/partners/password/verify-otp', {
+    method: 'POST',
+    body: { login: normalizeVendorLogin(login), otp },
+  }),
+  resetPassword: async ({ login, password, passwordConfirmation, resetToken }) => request('/partners/password/reset', {
+    method: 'POST',
+    body: {
+      login: normalizeVendorLogin(login),
+      password,
+      password_confirmation: passwordConfirmation,
+      reset_token: resetToken,
+    },
+  }),
+  submitHelpRequest: async (formData) => request('/partners/me/support-tickets', { body: formData, method: 'POST' }),
+  helpRequests: async () => request('/partners/me/support-tickets'),
   me: () => request('/partners/me', { method: 'GET' }),
   wallet: async (partnerName, partnerId) => request('/vendor-wallets', { params: { q: partnerName, partner_id: partnerId, per_page: 1 } }),
   walletTransactions: async (partnerId) => request('/wallet-transactions', { params: { wallet_type: 'Vendor', partner_id: partnerId, per_page: 100 } }),

@@ -1,45 +1,40 @@
-import { useEffect, useState } from 'react'
+import useResendCountdown from '../../hooks/useResendCountdown'
+import { useState } from 'react'
 import { frontendApi } from '../../services/frontendApi'
 import { notify } from '../../utils/feedback'
 
-function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin, onOpenBecomeProvider }) {
-  const [method, setMethod] = useState('otp')
+const isEmailValue = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
+const isPhoneValue = (value) => String(value || '').replace(/\D+/g, '').length >= 10
+
+function LoginForm({ compact = false, onLogin, onOpenBecomeProvider }) {
   const [step, setStep] = useState('identifier')
-  const [form, setForm] = useState({ login: '', otp: '', password: '' })
+  const [form, setForm] = useState({ login: '', otp: '' })
+  const [onboarding, setOnboarding] = useState({ name: '', email: '', phone: '' })
+  const [channel, setChannel] = useState('phone')
+  const [identifier, setIdentifier] = useState('')
+  const [verificationToken, setVerificationToken] = useState('')
   const [fieldErrors, setFieldErrors] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
   const [otpMeta, setOtpMeta] = useState(null)
-  const [message, setMessage] = useState('')
-  const [resendIn, setResendIn] = useState(0)
+  const [resendIn, setResendIn] = useResendCountdown()
 
-  useEffect(() => {
-    if (resendIn <= 0) return
-    const timer = window.setInterval(() => {
-      setResendIn((current) => {
-        if (current <= 1) {
-          window.clearInterval(timer)
-          return 0
-        }
-        return current - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [resendIn])
 
   const updateForm = (field, value) => {
     setFieldErrors((current) => ({ ...current, [field]: '' }))
-    setMessage('')
     setForm((current) => ({ ...current, [field]: value }))
   }
 
-  const switchMethod = (nextMethod) => {
-    setMethod(nextMethod)
+  const updateOnboarding = (field, value) => {
+    setFieldErrors((current) => ({ ...current, [field]: '' }))
+    setOnboarding((current) => ({ ...current, [field]: value }))
+  }
+
+  const backToIdentifier = () => {
     setStep('identifier')
-    setFieldErrors({})
-    setMessage('')
+    setForm((current) => ({ ...current, otp: '' }))
     setOtpMeta(null)
-    setForm((current) => ({ ...current, otp: '', password: '' }))
+    setFieldErrors({})
+    setResendIn(0)
   }
 
   const sendOtp = async (event) => {
@@ -49,22 +44,28 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
       setFieldErrors({ login: 'Please enter your mobile number or email address.' })
       return
     }
+    if (!isEmailValue(login) && !isPhoneValue(login)) {
+      setFieldErrors({ login: 'Enter a valid email or 10-digit mobile number.' })
+      return
+    }
 
     setIsSubmitting(true)
     setFieldErrors({})
 
     try {
-      const response = await frontendApi.sendCustomerLoginOtp({ login })
+      if (step === 'identifier') await frontendApi.guestCartCheckIdentifier({ login })
+      const response = await frontendApi.guestCartSendOtp({ login })
       setOtpMeta(response)
-      setMessage(response.message || 'OTP sent successfully.')
+      setChannel(response.channel || (isEmailValue(login) ? 'email' : 'phone'))
+      setIdentifier(login)
       setStep('otp')
-      setResendIn(Number(response.resend_after) || 45)
+      setResendIn(Number(response.resend_after) || 0)
       setForm((current) => ({ ...current, otp: '' }))
-      notify(response.message || 'Verification OTP sent successfully', { tone: 'success' })
+      notify(response.message || 'OTP sent', { tone: 'success' })
     } catch (error) {
-      const errors = error.errors || {}
-      setFieldErrors({ login: errors.login?.[0] || error.message })
-      notify(error.message, { tone: 'error' })
+      if (error.retryAfter) setResendIn(error.retryAfter)
+      setFieldErrors({ login: error.errors?.login?.[0] || error.message })
+      notify(error.message || 'Unable to continue', { tone: 'error' })
     } finally {
       setIsSubmitting(false)
     }
@@ -82,29 +83,53 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
     setFieldErrors({})
 
     try {
-      const session = await frontendApi.verifyCustomerLoginOtp({
+      const response = await frontendApi.guestCartVerifyOtp({
         login: form.login.trim(),
         otp: cleanOtp,
       })
-      await onLogin?.(session)
+
+      if ((response.auth_status === 'authenticated' || response.session?.token) && response.session) {
+        notify('Login successful', { tone: 'success' })
+        await onLogin?.(response.session)
+        return
+      }
+
+      if (response.auth_status === 'needs_onboarding') {
+        const nextChannel = response.channel || channel
+        const nextIdentifier = response.identifier || form.login.trim()
+        setVerificationToken(response.verification_token)
+        setChannel(nextChannel)
+        setIdentifier(nextIdentifier)
+        setOnboarding((current) => ({
+          ...current,
+          email: nextChannel === 'email' ? nextIdentifier : '',
+          phone: nextChannel === 'phone' ? nextIdentifier : '',
+        }))
+        setStep('onboarding')
+        return
+      }
+
+      setFieldErrors({ otp: 'Unexpected response. Please try again.' })
     } catch (error) {
-      const errors = error.errors || {}
-      setFieldErrors({ otp: errors.otp?.[0] || error.message })
-      notify(error.message, { tone: 'error' })
+      setFieldErrors({ otp: error.errors?.otp?.[0] || error.message })
+      notify(error.message || 'Invalid OTP', { tone: 'error' })
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const submitPasswordLogin = async (event) => {
+  const completeRegistration = async (event) => {
     event.preventDefault()
-    const login = form.login.trim()
-    if (!login) {
-      setFieldErrors({ login: 'Please enter your mobile number or email address.' })
-      return
-    }
-    if (!form.password) {
-      setFieldErrors({ password: 'Enter your account password.' })
+    const name = onboarding.name.trim()
+    const email = onboarding.email.trim()
+    const phone = onboarding.phone.trim()
+    const nextErrors = {}
+
+    if (!name) nextErrors.name = 'Customer name is required.'
+    if (channel === 'phone' && email && !isEmailValue(email)) nextErrors.email = 'Enter a valid email address.'
+    if (channel === 'email' && !isPhoneValue(phone)) nextErrors.phone = 'Enter a valid 10-digit mobile number.'
+    if (Object.keys(nextErrors).length) {
+      setFieldErrors(nextErrors)
       return
     }
 
@@ -112,20 +137,32 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
     setFieldErrors({})
 
     try {
-      await onLogin?.({
-        mode: 'login',
-        login,
-        phone: login.includes('@') ? undefined : login,
-        email: login.includes('@') ? login : undefined,
-        password: form.password,
+      const response = await frontendApi.guestCartCompleteRegistration({
+        verificationToken,
+        name,
+        email: channel === 'phone' && email ? email : undefined,
+        phone: channel === 'email' ? phone : undefined,
       })
+
+      if (response.session?.token) {
+        notify('Account created successfully', { tone: 'success' })
+        await onLogin?.(response.session)
+        return
+      }
+
+      setFieldErrors({ name: 'Unable to complete registration. Please try again.' })
     } catch (error) {
-      const errors = error.errors || {}
+      const secondaryKey = channel === 'phone' ? 'email' : 'phone'
+      const tokenMsg = error.errors?.verification_token?.[0] || ''
       setFieldErrors({
-        login: errors.login?.[0] || errors.phone?.[0] || errors.email?.[0] || '',
-        password: errors.password?.[0] || (!errors.login && !errors.phone && !errors.email ? error.message : ''),
+        name: error.errors?.name?.[0] || '',
+        [secondaryKey]: error.errors?.[secondaryKey]?.[0] || '',
       })
-      notify(error.message, { tone: 'error' })
+      notify(tokenMsg || error.message || 'Unable to complete registration', { tone: 'error' })
+      if (tokenMsg) {
+        setVerificationToken('')
+        backToIdentifier()
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -140,40 +177,8 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
         </div>
       )}
 
-      {/* Pill Method Tabs */}
-      <div className="mb-3 flex rounded-full bg-slate-100 p-1 ring-1 ring-slate-200/70">
-        <button
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-bold transition-all ${
-            method === 'otp'
-              ? 'bg-[#003F86] text-white shadow-sm font-bold'
-              : 'text-slate-600 hover:text-slate-900 font-medium'
-          }`}
-          onClick={() => switchMethod('otp')}
-          type="button"
-        >
-          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-          </svg>
-          OTP Login
-        </button>
-        <button
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-bold transition-all ${
-            method === 'password'
-              ? 'bg-[#003F86] text-white shadow-sm font-bold'
-              : 'text-slate-600 hover:text-slate-900 font-medium'
-          }`}
-          onClick={() => switchMethod('password')}
-          type="button"
-        >
-          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-          </svg>
-          Password Login
-        </button>
-      </div>
-
       {/* OTP Method Flow */}
-      {method === 'otp' && step === 'identifier' && (
+      {step === 'identifier' && (
         <form className="flex min-h-[188px] flex-col justify-between" onSubmit={sendOtp}>
           <div className="space-y-1.5">
             <IdentifierField
@@ -212,7 +217,7 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
       )}
 
       {/* OTP Input Step */}
-      {method === 'otp' && step === 'otp' && (
+      {step === 'otp' && (
         <form className="flex min-h-[188px] flex-col justify-between" onSubmit={verifyOtp}>
           <div className="space-y-2.5">
             {/* Destination Info Card */}
@@ -225,16 +230,12 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
                 </div>
                 <div className="min-w-0 text-left">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Code sent to</p>
-                  <p className="truncate text-xs font-bold text-slate-800">{otpMeta?.masked_destination || form.login}</p>
+                  <p className="truncate text-xs font-bold text-slate-800">{otpMeta?.masked_destination || identifier || form.login}</p>
                 </div>
               </div>
               <button
                 className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#003F86] shadow-xs ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-[#0054A6]"
-                onClick={() => {
-                  setStep('identifier')
-                  setForm((current) => ({ ...current, otp: '' }))
-                  setMessage('')
-                }}
+                onClick={backToIdentifier}
                 type="button"
               >
                 Change
@@ -281,72 +282,65 @@ function LoginForm({ compact = false, onCreateAccount, onForgotPassword, onLogin
             disabled={isSubmitting || form.otp.length !== 6}
             type="submit"
           >
-            {isSubmitting ? 'Verifying...' : 'Verify & Log In'}
+            {isSubmitting ? 'Verifying...' : 'Verify OTP'}
           </button>
         </form>
       )}
 
-      {/* Password Method Flow */}
-      {method === 'password' && (
-        <form className="flex min-h-[188px] flex-col justify-between" onSubmit={submitPasswordLogin}>
+      {/* Onboarding Step (new users) */}
+      {step === 'onboarding' && (
+        <form className="flex min-h-[188px] flex-col justify-between" onSubmit={completeRegistration}>
           <div className="space-y-2">
-            <IdentifierField
-              error={fieldErrors.login}
-              onChange={(value) => updateForm('login', value)}
-              value={form.login}
-            />
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-700">Customer Name</span>
+              <input
+                autoFocus
+                className={`mt-1 h-10 w-full rounded-xl border bg-slate-50/50 px-3 text-xs font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#003F86] focus:bg-white focus:ring-2 focus:ring-[#003F86]/10 ${fieldErrors.name ? 'border-rose-500 bg-rose-50/20' : 'border-slate-200'}`}
+                onChange={(event) => updateOnboarding('name', event.target.value)}
+                placeholder="Your full name"
+                type="text"
+                value={onboarding.name}
+              />
+              {fieldErrors.name && <p className="mt-1 text-xs font-bold text-rose-600">{fieldErrors.name}</p>}
+            </label>
 
-            <div>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-700">Password</label>
-                {onForgotPassword && (
-                  <button
-                    className="text-[11px] font-bold text-[#003F86] transition hover:underline"
-                    onClick={onForgotPassword}
-                    type="button"
-                  >
-                    Forgot password?
-                  </button>
-                )}
-              </div>
-              <div className={`mt-1 flex h-10 items-center overflow-hidden rounded-xl border bg-slate-50/50 transition focus-within:border-[#003F86] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#003F86]/10 ${fieldErrors.password ? 'border-rose-500 bg-rose-50/20' : 'border-slate-200'}`}>
-                <input
-                  autoComplete="current-password"
-                  className="h-full w-full bg-transparent px-3 text-xs font-medium text-slate-900 outline-none placeholder:text-slate-400"
-                  onChange={(event) => updateForm('password', event.target.value)}
-                  placeholder="Enter your password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={form.password}
-                />
-                <button
-                  className="flex h-full items-center px-3 text-xs font-bold text-slate-500 hover:text-[#003F86]"
-                  onClick={() => setShowPassword((value) => !value)}
-                  type="button"
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              {fieldErrors.password && <p className="mt-1 text-xs font-bold text-rose-600">{fieldErrors.password}</p>}
-            </div>
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-700">{channel === 'phone' ? 'Verified Mobile' : 'Verified Email'}</span>
+              <input
+                aria-readonly="true"
+                className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 text-xs font-semibold text-slate-600"
+                readOnly
+                tabIndex={-1}
+                type="text"
+                value={identifier}
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-700">{channel === 'phone' ? 'Email Address (optional)' : 'Mobile Number'}</span>
+              <input
+                className={`mt-1 h-10 w-full rounded-xl border bg-slate-50/50 px-3 text-xs font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#003F86] focus:bg-white focus:ring-2 focus:ring-[#003F86]/10 ${(channel === 'phone' ? fieldErrors.email : fieldErrors.phone) ? 'border-rose-500 bg-rose-50/20' : 'border-slate-200'}`}
+                inputMode={channel === 'phone' ? 'email' : 'tel'}
+                onChange={(event) => updateOnboarding(channel === 'phone' ? 'email' : 'phone', event.target.value)}
+                placeholder={channel === 'phone' ? 'email@example.com (optional)' : '10-digit mobile number'}
+                type={channel === 'phone' ? 'email' : 'tel'}
+                value={channel === 'phone' ? onboarding.email : onboarding.phone}
+              />
+              {(channel === 'phone' ? fieldErrors.email : fieldErrors.phone) && (
+                <p className="mt-1 text-xs font-bold text-rose-600">{channel === 'phone' ? fieldErrors.email : fieldErrors.phone}</p>
+              )}
+            </label>
           </div>
 
           <button
             className="mt-2.5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#003F86] px-4 text-sm font-bold tracking-wide text-white shadow-md shadow-[#003F86]/20 transition-all hover:bg-[#0054A6] hover:shadow-lg hover:shadow-[#003F86]/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none"
-            disabled={isSubmitting || !form.login.trim() || !form.password}
+            disabled={isSubmitting}
             type="submit"
           >
-            {isSubmitting ? 'Logging in...' : 'Log In'}
+            {isSubmitting ? 'Creating account...' : 'Continue'}
           </button>
         </form>
       )}
-
-      {/* New User Footer */}
-      <div className="mt-3 text-center text-xs font-medium text-slate-600">
-        New to KwalityCare?{' '}
-        <button className="font-bold text-[#003F86] hover:underline" onClick={onCreateAccount} type="button">
-          Create an account →
-        </button>
-      </div>
 
       {/* Partner Onboarding Card */}
       {onOpenBecomeProvider && (

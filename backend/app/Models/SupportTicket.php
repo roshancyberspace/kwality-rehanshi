@@ -10,7 +10,7 @@ class SupportTicket extends Model
 
     protected $casts = ['metadata' => 'array'];
 
-    protected $appends = ['phone', 'email', 'description', 'image', 'customer_id'];
+    protected $appends = ['phone', 'email', 'description', 'image', 'images', 'customer_id', 'partner_id'];
 
     public function getPhoneAttribute(): ?string
     {
@@ -35,6 +35,20 @@ class SupportTicket extends Model
     public function getCustomerIdAttribute(): ?int
     {
         $id = data_get($this->metadata, 'customer_id');
+
+        return $id !== null && $id !== '' ? (int) $id : null;
+    }
+
+    public function getImagesAttribute(): array
+    {
+        $images = data_get($this->metadata, 'images');
+
+        return is_array($images) ? array_values($images) : array_values(array_filter([$this->image]));
+    }
+
+    public function getPartnerIdAttribute(): ?int
+    {
+        $id = data_get($this->metadata, 'partner_id');
 
         return $id !== null && $id !== '' ? (int) $id : null;
     }

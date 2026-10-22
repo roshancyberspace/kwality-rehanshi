@@ -232,7 +232,7 @@ function Footer({ appSettings = {}, services = [] }) {
               <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
                 {/* Google Play Store */}
                 <a
-                  href="https://play.google.com/store"
+                  href="https://play.google.com/store/apps/details?id=com.kwalitycare.client"
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center gap-3 rounded-lg border border-white/15 bg-slate-900/60 px-3 py-2 text-left transition-all duration-200 hover:scale-[1.02] hover:border-white/35 hover:bg-slate-900/90 shadow-sm"

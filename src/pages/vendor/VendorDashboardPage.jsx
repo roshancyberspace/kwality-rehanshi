@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBodyScrollLock } from '../../utils/modalScrollLock'
 import { buildVendorPublicPath, defaultMembership, IdentityCard, MembershipCertificate } from '../../components/vendor/MembershipAssets'
 import { buildBackendUrl, buildDocumentUrl, buildFrontendUrl } from '../../config/urls'
+import { playProminentOrderAlert } from '../../utils/orderAlert'
 import { vendorApi } from '../../services/vendorApi'
+import VendorHelpPanel from '../../components/vendor/VendorHelpPanel'
+import VendorKycBanner from '../../components/vendor/VendorKycBanner'
 import useRealtimeRefresh from '../../hooks/useRealtimeRefresh'
 import { getBrandingDisplay, logoFallbackClass, logoImageClass } from '../../utils/branding'
 import { askAppConfirmation, notify } from '../../utils/feedback'
@@ -25,6 +28,7 @@ const statusStyles = {
 const vendorTopNavItems = [
   { icon: 'dashboard', key: 'dashboard', label: 'Dashboard' },
   { icon: 'shield', key: 'kyc', label: 'KYC' },
+  { icon: 'help', key: 'help', label: 'Help' },
 ]
 
 const vendorNavGroups = [
@@ -587,6 +591,7 @@ function HeaderIcon({ children }) {
 function VendorNavIcon({ name }) {
   const paths = {
     account: ['M20 21a8 8 0 0 0-16 0', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z'],
+    help: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7', 'M12 17h.01'],
     dashboard: ['M3 13h8V3H3v10Z', 'M13 21h8V11h-8v10Z', 'M13 3v6h8V3h-8Z', 'M3 21h8v-6H3v6Z'],
     payments: ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h3'],
     requests: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
@@ -646,27 +651,7 @@ const emptyBankForm = {
   make_active: true,
 }
 
-const playVendorAlert = () => {
-  try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext
-    if (!AudioContextClass) return
-    const audioContext = new AudioContextClass()
-    const oscillator = audioContext.createOscillator()
-    const gain = audioContext.createGain()
-    oscillator.type = 'sine'
-    oscillator.frequency.setValueAtTime(880, audioContext.currentTime)
-    oscillator.frequency.setValueAtTime(660, audioContext.currentTime + 0.14)
-    gain.gain.setValueAtTime(0.001, audioContext.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.22, audioContext.currentTime + 0.02)
-    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.34)
-    oscillator.connect(gain)
-    gain.connect(audioContext.destination)
-    oscillator.start()
-    oscillator.stop(audioContext.currentTime + 0.36)
-  } catch {
-    // Sound is best-effort because browsers may block autoplay.
-  }
-}
+const playVendorAlert = playProminentOrderAlert
 
 function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded = false, onBackHome, onLogout, onOpenBecomeProvider }) {
   const [credentials, setCredentials] = useState({ login: '', password: '' })
@@ -689,6 +674,9 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
   const [transactionVisibleCount, setTransactionVisibleCount] = useState(20)
   const [completionOtpInput, setCompletionOtpInput] = useState('')
   const [completionOtpJobId, setCompletionOtpJobId] = useState('')
+  const [otpBypassOpen, setOtpBypassOpen] = useState(false)
+  const [otpBypassReason, setOtpBypassReason] = useState('')
+  const [otpBypassFlag, setOtpBypassFlag] = useState(false)
   const [timerNow, setTimerNow] = useState(Date.now())
   const [vendorReview, setVendorReview] = useState({ rating: '5', text: '' })
   const [codPaidByJob, setCodPaidByJob] = useState({})
@@ -1047,6 +1035,15 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
     Boolean(submittedDocuments),
   ]
   const profileCompletion = Math.round((profileChecks.filter(Boolean).length / profileChecks.length) * 100)
+  const kyc = partner.kyc || {
+    status: partner.kyc_status || 'Pending',
+    can_accept_jobs: partner.kyc_status === 'Approved' && partner.status === 'Active',
+    message: partner.kyc_status === 'Rejected'
+      ? `KYC needs correction${partner.kyc_rejected_reason ? `: ${partner.kyc_rejected_reason}` : '.'}`
+      : 'KYC verification is in progress. You can accept and perform jobs after admin approves your KYC.',
+    eligible_when: 'Once admin approves your KYC.',
+    steps: [],
+  }
   const nextJob = assignedJobs.find((job) => ['New request', 'Accepted', 'OTP verified', 'Started', 'In progress'].includes(job.status)) || assignedJobs[0] || null
   const latestLocationEvent = assignedJobs
     .flatMap((job) => (job.metadata?.location_events || []).map((event) => ({ ...event, job })))
@@ -1261,6 +1258,25 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
     setCompletionOtpJobId('')
     changeJobStatus('OTP verified', 'Upload final work proof', {
       work: { otp_verified_at: new Date().toISOString() },
+    })
+  }
+
+  const completeWithoutOtp = () => {
+    const reason = otpBypassReason.trim()
+    if (reason.length < 5) {
+      setMessage('Please enter a short reason, e.g. "Customer is not providing the OTP."')
+      return
+    }
+    const at = new Date().toISOString()
+    const flagCustomer = otpBypassFlag
+    setOtpBypassOpen(false)
+    setOtpBypassReason('')
+    setOtpBypassFlag(false)
+    setCompletionOtpInput('')
+    setCompletionOtpJobId('')
+    changeJobStatus('OTP verified', 'Upload final work proof', {
+      otp_bypass: { reason, flag_customer: flagCustomer, at, partner_id: partner?.id },
+      work: { otp_verified_at: at, otp_bypassed: true },
     })
   }
 
@@ -1995,6 +2011,10 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
         </nav>
       )}
 
+      {['dashboard', 'requests-active'].includes(activeVendorPage) && <VendorKycBanner kyc={kyc} onOpenKyc={() => setActiveVendorPage('kyc')} />}
+
+      {activeVendorPage === 'help' && <VendorHelpPanel />}
+
       {activeVendorPage === 'dashboard' && <section id="vendor-dashboard" className="mx-auto max-w-7xl px-4 py-6 lg:px-2">
         <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -2465,6 +2485,13 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
       {activeVendorPage === 'id-card' && <section id="vendor-id-card" className="mx-auto grid max-w-7xl gap-5 px-4 py-6 lg:grid-cols-[420px_1fr] lg:px-8">
         <div className="grid h-fit gap-4">
           <IdentityCard membership={membership} partner={partner} profilePicture={profilePicture} />
+          <button
+            className="rounded-md bg-[#2E3239] px-4 py-2.5 text-sm font-black text-white transition hover:bg-slate-700"
+            onClick={() => window.print()}
+            type="button"
+          >
+            Print / Save ID card as PDF
+          </button>
           <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm font-black uppercase text-[#67B529]">ID card details</p>
             <div className="mt-4 grid gap-3 text-sm font-medium text-slate-600">
@@ -2611,6 +2638,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                     </div>
                     <div className="mt-3 grid gap-1.5 text-xs font-semibold text-slate-600">
                       <p className="line-clamp-1"><span className="text-slate-400">Customer:</span> {getCustomerName(job) || 'Not added'}</p>
+                      <p className="line-clamp-2 text-slate-700"><span className="text-slate-400">Location:</span> {job.address || 'Address not added'}</p>
                       <p><span className="text-slate-400">Slot:</span> {job.slot || 'Slot pending'}</p>
                       <p><span className="text-slate-400">Next:</span> {nextStepLabel(job)}</p>
                     </div>
@@ -2692,7 +2720,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                   )}
                   {job.status === 'New request' && (
                     <div className="mt-3 grid grid-cols-2 gap-2">
-                      <button className="rounded-md bg-[#67B529] px-3 py-2 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={pendingJobAction === `${getJobId(job)}:accept`} onClick={() => acceptJob(job)} type="button">
+                      <button className="rounded-md bg-[#67B529] px-3 py-2 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={!kyc.can_accept_jobs || pendingJobAction === `${getJobId(job)}:accept`} title={kyc.can_accept_jobs ? undefined : 'Available after KYC approval'} onClick={() => acceptJob(job)} type="button">
                         {pendingJobAction === `${getJobId(job)}:accept` ? 'Accepting...' : 'Accept'}
                       </button>
                       <button className="rounded-md bg-rose-600 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60" disabled={pendingJobAction === `${getJobId(job)}:reject`} onClick={() => rejectJob(job)} type="button">
@@ -2966,6 +2994,24 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                                 <button className="rounded-md bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60" disabled={isLoading || !completionOtpInput.trim()} onClick={verifyCompletionOtp} type="button">
                                   Verify OTP
                                 </button>
+                                {otpBypassOpen ? (
+                                  <div className="grid gap-2 rounded-md bg-amber-50 p-3 ring-1 ring-amber-200">
+                                    <p className="text-xs font-black uppercase text-amber-700">Complete without OTP</p>
+                                    <textarea className="min-h-[72px] rounded-md border border-amber-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-amber-500" maxLength={300} onChange={(event) => setOtpBypassReason(event.target.value)} placeholder="Reason, e.g. Customer is not providing the OTP." value={otpBypassReason} />
+                                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                                      <input checked={otpBypassFlag} onChange={(event) => setOtpBypassFlag(event.target.checked)} type="checkbox" />
+                                      Flag this customer for admin review
+                                    </label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <button className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700" onClick={() => setOtpBypassOpen(false)} type="button">Cancel</button>
+                                      <button className="rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" disabled={isLoading || otpBypassReason.trim().length < 5} onClick={completeWithoutOtp} type="button">Continue without OTP</button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <button className="text-left text-xs font-bold text-amber-700 underline" onClick={() => setOtpBypassOpen(true)} type="button">
+                                    Customer not giving the OTP? Complete without OTP
+                                  </button>
+                                )}
                               </div>
                             ) : (
                               <button className="rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={isLoading} onClick={() => {

@@ -9,10 +9,9 @@ function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvid
   const [mode, setMode] = useState(defaultMode)
   const [signupStep, setSignupStep] = useState(1)
   const [isClosing, setIsClosing] = useState(false)
-  const isLogin = mode === 'login'
+  const isLogin = mode === 'login' || mode === 'signup'
   const isForgotPassword = mode === 'forgot-password'
-  const isSignup = mode === 'signup'
-  const closeSmoothly = () => {
+    const closeSmoothly = () => {
     setIsClosing(true)
     window.setTimeout(onClose, 180)
   }
@@ -61,7 +60,7 @@ function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvid
                 {isForgotPassword
                   ? 'Reset Password'
                   : isLogin
-                    ? 'Welcome back!'
+                    ? 'Login or Sign up'
                     : signupStep === 1
                       ? 'Create an account'
                       : signupStep === 2
@@ -72,7 +71,7 @@ function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvid
                 {isForgotPassword
                   ? 'Enter registered email for reset code'
                   : isLogin
-                    ? 'Sign in to continue to KwalityCare'
+                    ? 'Enter your email or mobile number to continue'
                     : signupStep === 1
                       ? 'Enter your basic details to get started'
                       : signupStep === 2
@@ -87,11 +86,6 @@ function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvid
               <ForgotPasswordForm onBackToLogin={() => setMode('login')} />
             ) : isLogin ? (
               <LoginForm
-                onCreateAccount={() => {
-                  setSignupStep(1)
-                  setMode('signup')
-                }}
-                onForgotPassword={() => setMode('forgot-password')}
                 onLogin={loginSmoothly}
                 onOpenBecomeProvider={openBecomeProvider}
                 compact

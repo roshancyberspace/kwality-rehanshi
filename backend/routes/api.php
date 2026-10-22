@@ -56,6 +56,8 @@ Route::prefix('v1')->group(function () {
     
     Route::middleware('auth:partner')->group(function () {
         Route::get('partners/me', [PartnerKycController::class, 'me']);
+        Route::get('partners/me/support-tickets', [SupportTicketController::class, 'partnerTickets']);
+        Route::post('partners/me/support-tickets', [SupportTicketController::class, 'raiseFromPartner']);
     });
 
     Route::middleware('auth:admin')->group(function () {
@@ -63,6 +65,7 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::get('frontend-content', [FrontendContentController::class, 'index']);
+    Route::get('invoice-signature', [SettingController::class, 'invoiceSignature']);
     Route::get('pages/slug/{slug}', [PageController::class, 'bySlug']);
     Route::apiResource('pages', PageController::class);
     Route::apiResource('categories', CategoryController::class);
@@ -104,6 +107,9 @@ Route::prefix('v1')->group(function () {
     Route::post('partners/login', [PartnerKycController::class, 'login']);
     Route::post('partners/session', [PartnerKycController::class, 'session']);
     Route::post('partners/logout', [PartnerKycController::class, 'logout']);
+    Route::post('partners/password/send-otp', [PartnerKycController::class, 'sendPasswordOtp'])->middleware('throttle:10,1');
+    Route::post('partners/password/verify-otp', [PartnerKycController::class, 'verifyPasswordOtp'])->middleware('throttle:10,1');
+    Route::post('partners/password/reset', [PartnerKycController::class, 'resetPassword'])->middleware('throttle:10,1');
     Route::post('account-deletion/send-otp', [AccountDeletionController::class, 'sendOtp']);
     Route::post('account-deletion/confirm', [AccountDeletionController::class, 'confirmDeletion']);
     Route::post('mobile/customers/device-token', [MobileNotificationController::class, 'registerCustomerDevice']);
@@ -116,6 +122,7 @@ Route::prefix('v1')->group(function () {
     Route::patch('mobile/vendors/notifications/{notification}/read', [MobileNotificationController::class, 'markVendorNotificationRead']);
     Route::get('partners/{partner}/overview', [PartnerController::class, 'overview']);
     Route::get('partners/{partner}/public-profile', [PartnerController::class, 'publicProfile']);
+    Route::get('partners/{partner}/profile-picture-data', [PartnerController::class, 'profilePictureData'])->middleware('throttle:60,1');
     Route::post('partners/{partner}/approve-kyc', [PartnerKycController::class, 'approve']);
     Route::post('partners/{partner}/reject-kyc', [PartnerKycController::class, 'reject']);
     Route::patch('partners/{partner}/availability', [PartnerController::class, 'updateAvailability']);
@@ -128,6 +135,7 @@ Route::prefix('v1')->group(function () {
     Route::put('partners/{partner}/bank-accounts/{accountId}', [PartnerController::class, 'updateBankAccount']);
     Route::patch('partners/{partner}/bank-accounts/{accountId}/active', [PartnerController::class, 'activateBankAccount']);
     Route::patch('partners/{partner}/membership', [PartnerController::class, 'updateMembership']);
+    Route::patch('partners/{partner}/id-card', [PartnerController::class, 'updateIdCard']);
     Route::post('partners/{partner}/profile-picture', [PartnerController::class, 'uploadProfilePicture']);
     Route::post('partners/{partner}/documents', [PartnerController::class, 'uploadDocument']);
     Route::patch('partners/{partner}/documents/{index}/verify', [PartnerController::class, 'verifyDocument']);
@@ -148,6 +156,8 @@ Route::prefix('v1')->group(function () {
     Route::apiResource('booking-ledgers', BookingLedgerController::class);
     Route::post('payments/razorpay/verify', [\App\Http\Controllers\Api\PaymentVerificationController::class, 'verifyRazorpay'])->middleware('throttle:30,1');
     Route::apiResource('payments', PaymentController::class);
+    Route::post('payouts/{payout}/paypal-retry', [PayoutController::class, 'paypalRetry']);
+    Route::post('payouts/{payout}/paypal-refresh', [PayoutController::class, 'paypalRefresh']);
     Route::apiResource('payouts', PayoutController::class);
     Route::post('coupons/validate', [CouponController::class, 'validateCode']);
     Route::apiResource('coupons', CouponController::class);

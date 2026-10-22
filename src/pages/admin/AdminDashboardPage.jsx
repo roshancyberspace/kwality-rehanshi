@@ -1009,6 +1009,25 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     }
   }
 
+  const handlePayoutPaypal = async (payout, mode) => {
+    setActionLoadingId('action')
+    try {
+      const result = mode === 'retry' ? await adminApi.payoutPaypalRetry(payout.id) : await adminApi.payoutPaypalRefresh(payout.id)
+      const paypalStatus = result?.paypal_status || result?.status || 'updated'
+      if (result?.paypal_error) {
+        showErrorAlert('PayPal payout', result.paypal_error)
+      } else {
+        showSuccessAlert(`PayPal payout ${String(paypalStatus).toLowerCase().replace(/_/g, ' ')}`)
+      }
+      await loadModule('Payouts')
+    } catch (requestError) {
+      setError(requestError.message)
+      showErrorAlert('PayPal payout failed', requestError.message)
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
   const saveProfile = async (endpoint, id, payload) => {
     if (!endpoint || !id) {
       showErrorAlert('Profile update failed', 'Profile ID is missing.')
@@ -1288,6 +1307,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     onEdit: openEditor,
     onPartnerAvailabilityChange: changePartnerAvailability,
     onPartnerStatusChange: changePartnerStatus,
+    onPayoutPaypal: handlePayoutPaypal,
     onRejectKyc: rejectPartnerKyc,
     onView: (partner) => {
       if (!partner?.id) {
@@ -1658,6 +1678,7 @@ function BookingDetailsModal({ onClose, onInvoice, record }) {
     ['Status', record.status],
     ['Schedule', schedule],
     ['Priority', record.priority],
+    ['Completed without OTP', metadata.otp_bypass ? `Reason: ${metadata.otp_bypass.reason}${metadata.otp_bypass.flag_customer ? ' (customer flagged)' : ''}` : null],
   ].filter(([, value]) => value)
   const mainServiceName = record.service_name || record.service
   let normalizedItems = items.map(item => {

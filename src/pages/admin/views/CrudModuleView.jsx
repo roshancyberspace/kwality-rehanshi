@@ -85,6 +85,7 @@ function CrudModuleView({
 }) {
   const [searchDraft, setSearchDraft] = useState(tableSearch || '')
   const [filterDraft, setFilterDraft] = useState(tableFilters || {})
+  const [statusGroup, setStatusGroup] = useState('active')
   const filterFields = getFilterFields(config)
   const hasFilterPanel = Boolean(config.dateRangeFilter || filterFields.length)
   const filterFieldCount = (config.dateRangeFilter ? 2 : 0) + filterFields.length
@@ -165,10 +166,17 @@ function CrudModuleView({
     onClearFilters()
   }
 
+  const useStatusGroups = Boolean(config.statusGroupTabs) && !serverPaginated
+  const isClosedRow = (row) => /reject|cancel/i.test(String(row?.status || ''))
+  const closedCount = useStatusGroups ? rows.filter(isClosedRow).length : 0
+  const groupedRows = !useStatusGroups || statusGroup === 'all'
+    ? rows
+    : rows.filter((row) => (statusGroup === 'closed' ? isClosedRow(row) : !isClosedRow(row)))
+
   const visibleRows = serverPaginated
     ? rows
     : applyTableFilters(
-      rows.filter((row) => recordMatchesSearch(row, globalSearch)),
+      groupedRows.filter((row) => recordMatchesSearch(row, globalSearch)),
       tableSearch,
       tableFilters,
     )
@@ -180,6 +188,27 @@ function CrudModuleView({
 
   const toolbar = (
     <div className="flex flex-col gap-2 border-b border-slate-100 px-3 py-2.5">
+      {useStatusGroups ? (
+        <div className="flex flex-wrap gap-1.5" role="tablist">
+          {[
+            ['active', 'Active jobs', rows.length - closedCount, 'border-[#67B529] bg-[#67B529] text-white'],
+            ['closed', 'Rejected / Cancelled', closedCount, 'border-rose-600 bg-rose-600 text-white'],
+            ['all', 'All', rows.length, 'border-slate-800 bg-slate-800 text-white'],
+          ].map(([key, label, count, activeClass]) => (
+            <button
+              aria-selected={statusGroup === key}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-bold transition ${statusGroup === key ? activeClass : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+              key={key}
+              onClick={() => setStatusGroup(key)}
+              role="tab"
+              type="button"
+            >
+              {label}
+              <span className={`rounded-full px-1.5 text-[10px] ${statusGroup === key ? 'bg-white/25' : 'bg-slate-100 text-slate-600'}`}>{count}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center">

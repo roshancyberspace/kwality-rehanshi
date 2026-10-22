@@ -101,11 +101,11 @@ class CustomerAuthController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['required', 'string', 'max:50'],
         ]);
 
-        $email = strtolower(trim($data['email']));
+        $email = ! empty($data['email']) ? strtolower(trim($data['email'])) : null;
         $phone = trim($data['phone']);
         $name = trim($data['name']);
 
@@ -126,21 +126,13 @@ class CustomerAuthController extends Controller
         }
 
         $last10Phone = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
-        $emailCacheKey = 'customer_signup_otp_' . md5($email);
+        $emailCacheKey = $email ? 'customer_signup_otp_' . md5($email) : null;
         $phoneCacheKey = 'customer_signup_otp_phone_' . $last10Phone;
-        $existing = Cache::get($emailCacheKey) ?: Cache::get($phoneCacheKey);
+        $existing = ($emailCacheKey ? Cache::get($emailCacheKey) : null) ?: Cache::get($phoneCacheKey);
 
-        if (is_array($existing) && ! empty($existing['last_sent_at'])) {
-            $elapsed = \Illuminate\Support\Carbon::parse($existing['last_sent_at'])->diffInSeconds(now());
-            if ($elapsed < 45) {
-                $wait = 45 - $elapsed;
-
-                return response()->json([
-                    'message' => "Please wait {$wait}s before requesting another OTP.",
-                    'errors' => ['otp' => ["Please wait {$wait}s before requesting another OTP."]],
-                    'retry_after' => $wait,
-                ], 429);
-            }
+        $throttleKey = 'signup:'.$last10Phone;
+        if ($wait = \App\Support\OtpThrottle::wait($throttleKey)) {
+            return \App\Support\OtpThrottle::tooManyResponse($wait);
         }
 
         $otp = (string) random_int(100000, 999999);
@@ -155,22 +147,27 @@ class CustomerAuthController extends Controller
             'last_sent_at' => now()->toIso8601String(),
         ];
 
-        Cache::put($emailCacheKey, $payload, now()->addMinutes(10));
+        if ($emailCacheKey) {
+            Cache::put($emailCacheKey, $payload, now()->addMinutes(10));
+        }
         Cache::put($phoneCacheKey, $payload, now()->addMinutes(10));
+        $resendAfter = \App\Support\OtpThrottle::hit($throttleKey);
 
         // Send OTP via SMS
         $sentViaSms = app(\App\Support\SmsService::class)->sendOtp($phone, $otp);
 
         // Attempt sending OTP via Email (optional fallback/secondary)
         $sentViaEmail = false;
-        try {
-            $this->passwordMailer->sendSignupOtp($email, $name, $otp);
-            $sentViaEmail = true;
-        } catch (\Throwable $e) {
-            Log::warning('Customer signup OTP mail failed', [
-                'email' => $email,
-                'error' => $e->getMessage(),
-            ]);
+        if ($email) {
+            try {
+                $this->passwordMailer->sendSignupOtp($email, $name, $otp);
+                $sentViaEmail = true;
+            } catch (\Throwable $e) {
+                Log::warning('Customer signup OTP mail failed', [
+                    'email' => $email,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         Log::info('Customer signup OTP dispatched', [
@@ -201,9 +198,9 @@ class CustomerAuthController extends Controller
             'sent_sms' => $sentViaSms,
             'sent_email' => $sentViaEmail,
             'masked_phone' => $this->maskPhone($phone),
-            'masked_email' => $this->maskEmail($email),
-            'masked_destination' => $sentViaSms ? $this->maskPhone($phone) : $this->maskEmail($email),
-            'resend_after' => 45,
+            'masked_email' => $email ? $this->maskEmail($email) : null,
+            'masked_destination' => $sentViaSms || ! $email ? $this->maskPhone($phone) : $this->maskEmail($email),
+            'resend_after' => $resendAfter,
         ]);
     }
 
@@ -446,19 +443,9 @@ class CustomerAuthController extends Controller
             ], 422);
         }
 
-        // Resend cooldown check (45 seconds)
-        $existingOtp = $customer->metadata['login_otp'] ?? null;
-        if (is_array($existingOtp) && ! empty($existingOtp['last_sent_at'])) {
-            $elapsed = \Illuminate\Support\Carbon::parse($existingOtp['last_sent_at'])->diffInSeconds(now());
-            if ($elapsed < 45) {
-                $wait = 45 - $elapsed;
-
-                return response()->json([
-                    'message' => "Please wait {$wait}s before requesting another OTP.",
-                    'errors' => ['login' => ["Please wait {$wait}s before requesting another OTP."]],
-                    'retry_after' => $wait,
-                ], 429);
-            }
+        $throttleKey = 'login:'.$customer->id;
+        if ($wait = \App\Support\OtpThrottle::wait($throttleKey)) {
+            return \App\Support\OtpThrottle::tooManyResponse($wait, 'login');
         }
 
         $otp = (string) random_int(100000, 999999);
@@ -474,6 +461,7 @@ class CustomerAuthController extends Controller
             'last_sent_at' => now()->toIso8601String(),
         ];
         $customer->forceFill(['metadata' => $metadata])->save();
+        $resendAfter = \App\Support\OtpThrottle::hit($throttleKey);
 
         $smsPhone = $customer->phone ?: ($channel === 'phone' ? $identifier : null);
         $deliveryEmail = $customer->email ?: ($channel === 'email' ? $identifier : null);
@@ -525,7 +513,7 @@ class CustomerAuthController extends Controller
                 'sent_email' => $sentViaEmail,
                 'masked_destination' => $maskedPhone,
                 'masked_phone' => $maskedPhone,
-                'resend_after' => 45,
+                'resend_after' => $resendAfter,
             ]);
         }
 
@@ -541,7 +529,7 @@ class CustomerAuthController extends Controller
             'sent_email' => $sentViaEmail,
             'masked_destination' => $maskedEmail,
             'masked_email' => $maskedEmail,
-            'resend_after' => 45,
+            'resend_after' => $resendAfter,
         ]);
     }
 
@@ -786,6 +774,12 @@ class CustomerAuthController extends Controller
             return response()->json(['message' => 'No active customer account found with this email.'], 422);
         }
 
+        $throttleKey = 'password:'.$customer->id;
+        if ($wait = \App\Support\OtpThrottle::wait($throttleKey)) {
+            return \App\Support\OtpThrottle::tooManyResponse($wait);
+        }
+        $resendAfter = \App\Support\OtpThrottle::hit($throttleKey);
+
         $otp = (string) random_int(100000, 999999);
         $metadata = $customer->metadata ?? [];
         $metadata['password_reset'] = [
@@ -815,6 +809,7 @@ class CustomerAuthController extends Controller
             'message' => $sentViaSms
                 ? ($sentViaEmail ? 'OTP sent to your registered email and mobile number.' : 'OTP sent to your registered mobile number.')
                 : 'OTP sent to your registered email.',
+            'resend_after' => $resendAfter,
         ]);
     }
 

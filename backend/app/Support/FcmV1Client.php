@@ -101,6 +101,8 @@ class FcmV1Client
             $cleanData['image'] = (string) $imageUrl;
         }
 
+        $isOrderAlert = ($data['alert_type'] ?? null) === 'order';
+
         $payload = [
             'message' => [
                 'token' => $token,
@@ -113,17 +115,22 @@ class FcmV1Client
                 'android' => [
                     'priority' => 'high',
                     'notification' => array_filter([
-                        'sound' => 'default',
+                        'sound' => $isOrderAlert ? 'order_alert' : 'default',
+                        // Order alerts use a dedicated high-importance channel (louder, vibrates); everything else keeps the app default.
+                        'channel_id' => $isOrderAlert ? 'order_alerts' : null,
+                        'notification_priority' => $isOrderAlert ? 'PRIORITY_MAX' : null,
+                        'default_vibrate_timings' => $isOrderAlert ? true : null,
                         'image' => $imageUrl,
                         'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
-                    ]),
+                    ], fn ($value) => $value !== null && $value !== ''),
                 ],
                 'apns' => [
                     'payload' => [
-                        'aps' => [
-                            'sound' => 'default',
+                        'aps' => array_filter([
+                            'sound' => $isOrderAlert ? 'order_alert.caf' : 'default',
                             'badge' => 1,
-                        ],
+                            'interruption-level' => $isOrderAlert ? 'time-sensitive' : null,
+                        ]),
                     ],
                 ],
             ],

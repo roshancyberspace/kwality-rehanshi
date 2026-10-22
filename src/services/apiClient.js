@@ -40,6 +40,7 @@ const createApiClient = (tokenKey, storage = window.localStorage) => {
         const err = new Error(errorMessage)
         err.status = status
         err.errors = data?.errors || {}
+        err.retryAfter = Number(data?.retry_after) || 0
         return Promise.reject(err)
       } else if (error.request) {
         return Promise.reject(new Error('Network failure. Please check your connection.'))

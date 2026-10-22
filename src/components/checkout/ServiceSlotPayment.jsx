@@ -1,3 +1,14 @@
+const PaymentIcon = ({ name, className = 'h-7 w-7' }) => (
+  <img alt="" aria-hidden="true" className={`${className} object-contain`} draggable="false" loading="lazy" src={`/payment-icons/${name}`} />
+)
+
+const CashIcon = () => <PaymentIcon name="dollar_banknote.png" />
+const UpiIcon = () => <PaymentIcon className="h-5 w-auto max-w-[2.25rem]" name="upi.svg" />
+const CardIcon = () => <PaymentIcon name="credit_card.png" />
+const BankIcon = () => <PaymentIcon name="bank.png" />
+const WalletIcon = () => <PaymentIcon name="wallet.svg" />
+const SecureIcon = () => <PaymentIcon name="locked.png" />
+
 const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
   const k = key.toLowerCase()
   const l = (label || '').toLowerCase()
@@ -11,11 +22,7 @@ const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
           Most Popular
         </span>
       ),
-      icon: (
-        <span className="font-black text-[10px] text-[#0A8043] bg-[#E8F8EE] border border-[#A7E7C2]/70 px-1 py-0.5 rounded tracking-tight">
-          UPI
-        </span>
-      ),
+      icon: <UpiIcon />,
     }
   }
 
@@ -23,7 +30,7 @@ const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
     return {
       labelOverride: label || 'Add new card',
       subtitle: 'All Credit and Debit cards accepted',
-      icon: <span className="text-lg leading-none">💳</span>,
+      icon: <CardIcon />,
     }
   }
 
@@ -31,7 +38,7 @@ const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
     return {
       labelOverride: label || 'Netbanking',
       subtitle: 'All major Indian banks supported',
-      icon: <span className="text-lg leading-none">🏛️</span>,
+      icon: <BankIcon />,
     }
   }
 
@@ -39,7 +46,7 @@ const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
     return {
       labelOverride: label || 'Pay after service',
       subtitle: 'Pay directly to technician upon completion',
-      icon: <span className="text-lg leading-none">💵</span>,
+      icon: <CashIcon />,
     }
   }
 
@@ -58,14 +65,14 @@ const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
           Balance: Rs.{balanceText}
         </span>
       ),
-      icon: <span className="text-lg leading-none">👛</span>,
+      icon: <WalletIcon />,
     }
   }
 
   return {
     labelOverride: label || 'Digital Payment',
     subtitle: 'Secure digital payment gateways',
-    icon: <span className="text-lg leading-none">🔒</span>,
+    icon: <SecureIcon />,
   }
 }
 
@@ -121,7 +128,7 @@ function ServiceSlotPayment({
                     : 'hover:bg-neutral-50 active:scale-[0.99]'
               }`}
             >
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+              <div className={`flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border px-1 ${
                 isSelected ? 'border-[#D5C5FD] bg-white' : 'border-neutral-200/85 bg-[#FAFAFC]'
               }`}>
                 {meta.icon}

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import useResendCountdown from '../../hooks/useResendCountdown'
+import { useRef, useState } from 'react'
 import { frontendApi } from '../../services/frontendApi'
 import { notify } from '../../utils/feedback'
 import { useBodyScrollLock } from '../../utils/modalScrollLock'
 
-const RESEND_SECONDS = 45
 
 function isEmailValue(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
@@ -187,7 +187,7 @@ function OnboardingStep({
 
       <label className="block">
         <span className="text-sm font-bold text-[#003F86]">
-          {secondaryIsEmail ? 'Email address' : 'Mobile number'}
+          {secondaryIsEmail ? 'Email address (optional)' : 'Mobile number'}
         </span>
         <input
           className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-3 text-sm font-semibold text-slate-900 outline-none focus:ring-2 disabled:opacity-60 ${
@@ -198,7 +198,7 @@ function OnboardingStep({
           disabled={disabled}
           inputMode={secondaryIsEmail ? 'email' : 'tel'}
           onChange={(event) => onChange(secondaryIsEmail ? 'email' : 'phone', event.target.value)}
-          placeholder={secondaryIsEmail ? 'email@example.com' : '10-digit mobile number'}
+          placeholder={secondaryIsEmail ? 'email@example.com (optional)' : '10-digit mobile number'}
           type={secondaryIsEmail ? 'email' : 'tel'}
           value={secondaryIsEmail ? form.email : form.phone}
         />
@@ -240,17 +240,12 @@ export default function MobileTabletGuestAuthBottomSheet({
   const [onboarding, setOnboarding] = useState({ name: '', email: '', phone: '' })
   const [errors, setErrors] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [resendIn, setResendIn] = useState(0)
+  const [resendIn, setResendIn] = useResendCountdown()
   const requestLock = useRef(false)
   const sheetRef = useRef(null)
 
   useBodyScrollLock(true)
 
-  useEffect(() => {
-    if (resendIn <= 0) return undefined
-    const timer = window.setTimeout(() => setResendIn((value) => Math.max(0, value - 1)), 1000)
-    return () => window.clearTimeout(timer)
-  }, [resendIn])
 
   const runLocked = async (fn) => {
     if (requestLock.current) return
@@ -285,7 +280,7 @@ export default function MobileTabletGuestAuthBottomSheet({
         setChannel(response.channel || (isEmailValue(value) ? 'email' : 'phone'))
         setIdentifier(value)
         setStep('otp')
-        setResendIn(response.resend_after || RESEND_SECONDS)
+        setResendIn(Number(response.resend_after) || 0)
         setOtp('')
         notify(response.message || 'OTP sent')
       } catch (error) {
@@ -302,10 +297,11 @@ export default function MobileTabletGuestAuthBottomSheet({
       try {
         const response = await frontendApi.guestCartSendOtp({ login: login.trim() })
         setOtpMeta(response)
-        setResendIn(response.resend_after || RESEND_SECONDS)
+        setResendIn(Number(response.resend_after) || 0)
         setOtp('')
         notify(response.message || 'OTP resent')
       } catch (error) {
+        if (error.retryAfter) setResendIn(error.retryAfter)
         setErrors({ otp: error.errors?.login?.[0] || error.message })
         notify(error.message || 'Unable to resend OTP', { tone: 'error' })
       }
@@ -362,7 +358,7 @@ export default function MobileTabletGuestAuthBottomSheet({
     const nextErrors = {}
 
     if (!name) nextErrors.name = 'Customer name is required.'
-    if (channel === 'phone' && !isEmailValue(email)) {
+    if (channel === 'phone' && email && !isEmailValue(email)) {
       nextErrors.email = 'Enter a valid email address.'
     }
     if (channel === 'email' && !isPhoneValue(phone)) {
@@ -380,7 +376,7 @@ export default function MobileTabletGuestAuthBottomSheet({
         const response = await frontendApi.guestCartCompleteRegistration({
           verificationToken,
           name,
-          email: channel === 'phone' ? email : undefined,
+          email: channel === 'phone' && email ? email : undefined,
           phone: channel === 'email' ? phone : undefined,
         })
 

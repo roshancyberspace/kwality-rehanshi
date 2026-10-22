@@ -432,11 +432,25 @@ class PushNotificationService
     {
         $slotText = optional($booking->scheduled_at)->format('d M, h:i A') ?: 'Scheduled Slot';
         $title = "New Job Assigned".$this->bookingSuffix($booking);
-        $body = "New job: {$booking->service_name} scheduled for {$slotText}. Tap to review details & accept.";
+        $serviceAddress = (array) data_get($booking->metadata, 'service_address', []);
+        $location = trim((string) ($booking->address ?: ''));
+        if ($location === '') {
+            $location = collect([
+                $serviceAddress['street'] ?? null,
+                $serviceAddress['area'] ?? null,
+                $serviceAddress['city'] ?? null,
+                $serviceAddress['pincode'] ?? null,
+            ])->filter()->join(', ');
+        }
+        $location = mb_strimwidth($location, 0, 120, '...');
+        $locationText = $location !== '' ? " Location: {$location}." : '';
+        $body = "New job: {$booking->service_name} scheduled for {$slotText}.{$locationText} Tap to review details & accept.";
 
         return $this->notifyPartner($partner, $title, $body, [
             'screen' => 'VendorJobDetail',
             'action_type' => 'job_assigned',
+            'alert_type' => 'order',
+            'service_location' => $location,
             'job_id' => (string) ($job?->id ?? ''),
             'job_no' => (string) ($job?->job_no ?? $booking->booking_no),
             'booking_id' => (string) $booking->id,

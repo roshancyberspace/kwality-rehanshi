@@ -88,32 +88,4 @@ export function MembershipCertificate({ membership, partner, publicUrl }) {
   )
 }
 
-export function IdentityCard({ membership, partner, profilePicture }) {
-  return (
-    <article className="overflow-hidden rounded-lg border border-slate-200 bg-slate-900 text-white shadow-sm">
-      <div className="flex items-center justify-between gap-3 bg-[#67B529] px-4 py-3 text-slate-950">
-        <p className="text-sm font-black">KwalityCareRehanshi</p>
-        <p className="text-xs font-black">{membership.id_card_no || '-'}</p>
-      </div>
-      <div className="grid gap-4 p-4 sm:grid-cols-[92px_1fr]">
-        <div className="h-24 w-24 overflow-hidden rounded-lg bg-slate-700 ring-2 ring-white/20">
-          {profilePicture ? (
-            <img alt={partner.name || 'Vendor'} className="h-full w-full object-cover" src={profilePicture} />
-          ) : (
-            <span className="grid h-full w-full place-items-center text-2xl font-black">{partner.name?.slice(0, 2)?.toUpperCase() || 'VN'}</span>
-          )}
-        </div>
-        <div className="min-w-0">
-          <h3 className="break-words text-xl font-black leading-tight">{partner.name}</h3>
-          <p className="mt-1 text-sm font-bold text-[#D9F3C8]">{membership.designation || partner.skill || 'Service Professional'}</p>
-          <div className="mt-4 grid gap-2 text-xs font-bold text-slate-200">
-            <p>Vendor ID: VEN-{String(partner.id || '').padStart(5, '0')}</p>
-            <p>Phone: {partner.phone || '-'}</p>
-            <p>Area: {[partner.area, partner.city].filter(Boolean).join(', ') || '-'}</p>
-            <p>Valid: {formatDate(membership.valid_until)}</p>
-          </div>
-        </div>
-      </div>
-    </article>
-  )
-}
+export { default as IdentityCard } from './VendorIdCard'

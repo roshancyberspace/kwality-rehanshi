@@ -47,6 +47,15 @@ return [
         'route' => env('SMS_ROUTE', '06'),
     ],
 
+    'paypal' => [
+        'client_id' => env('PAYPAL_CLIENT_ID'),
+        'secret' => env('PAYPAL_SECRET'),
+        'mode' => env('PAYPAL_MODE', 'sandbox'),
+        'currency' => env('PAYPAL_CURRENCY', 'USD'),
+        'exchange_rate' => env('PAYPAL_EXCHANGE_RATE', 1),
+        'auto_payout' => env('PAYPAL_AUTO_PAYOUT', false),
+    ],
+
     'fcm' => [
         'server_key' => env('FCM_SERVER_KEY'),
         'credentials_path' => env('FCM_CREDENTIALS_PATH', storage_path('app/firebase-credentials.json')),

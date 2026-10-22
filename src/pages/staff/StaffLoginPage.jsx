@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { adminApi } from '../../services/adminApi'
 import { vendorApi } from '../../services/vendorApi'
 import { notify } from '../../utils/feedback'
+import VendorForgotPasswordModal from '../../components/vendor/VendorForgotPasswordModal'
 
 const REMEMBER_KEY = 'kwalitycare_staff_login_remember'
 
@@ -67,6 +68,7 @@ function StaffLoginPage({
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(Boolean(remembered?.login && remembered?.mode === defaultMode))
   const [isLoading, setIsLoading] = useState(false)
+  const [forgotOpen, setForgotOpen] = useState(false)
   const copy = modeCopy[mode]
   const formValue = mode === 'admin' ? adminCredentials : vendorCredentials
 
@@ -347,13 +349,22 @@ function StaffLoginPage({
                 </span>
               </label>
               {mode === 'vendor' ? (
-                <button
-                  className="text-[12px] font-bold text-[#003F86] transition hover:text-[#67B529] whitespace-nowrap"
-                  onClick={onOpenBecomeProvider}
-                  type="button"
-                >
-                  New Partner? Submit KYC
-                </button>
+                <div className="flex flex-col items-end gap-0.5">
+                  <button
+                    className="text-[12px] font-bold text-[#003F86] transition hover:text-[#67B529] whitespace-nowrap"
+                    onClick={() => setForgotOpen(true)}
+                    type="button"
+                  >
+                    Forgot Password?
+                  </button>
+                  <button
+                    className="text-[12px] font-bold text-[#003F86] transition hover:text-[#67B529] whitespace-nowrap"
+                    onClick={onOpenBecomeProvider}
+                    type="button"
+                  >
+                    New Partner? Submit KYC
+                  </button>
+                </div>
               ) : (
                 <span className="text-[12px] font-semibold text-slate-400 whitespace-nowrap">
                   Need help? Contact admin
@@ -429,6 +440,7 @@ function StaffLoginPage({
           </div>
         </div>
       </section>
+      {forgotOpen && <VendorForgotPasswordModal initialLogin={vendorCredentials.login} onClose={() => setForgotOpen(false)} />}
     </main>
   )
 }

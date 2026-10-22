@@ -8,6 +8,7 @@ use App\Models\Partner;
 use App\Models\Service;
 use App\Models\SubService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -19,8 +20,48 @@ class PartnerKycController extends Controller
     {
         return [
             ...$partner->toArray(),
+            'kyc' => $this->kycSummary($partner),
             'auth_token' => $token,
             'token_type' => $token ? 'Bearer' : null,
+        ];
+    }
+
+    /**
+     * KYC progress shown to the vendor after login. Login is allowed at any KYC stage;
+     * only accepting/performing jobs requires an approved, active profile.
+     */
+    private function kycSummary(Partner $partner): array
+    {
+        $documents = collect($partner->documents ?? [])->filter(fn ($document) => is_array($document));
+        $submitted = $documents->filter(fn ($document) => ! empty($document['path']))->count();
+        $verified = $documents->filter(fn ($document) => strtolower((string) ($document['status'] ?? '')) === 'verified')->count();
+        $rejected = $documents->filter(fn ($document) => strtolower((string) ($document['status'] ?? '')) === 'rejected')->count();
+        $approved = $partner->kyc_status === 'Approved' && $partner->status === 'Active';
+
+        $steps = [
+            ['key' => 'profile', 'label' => 'Profile and service details submitted', 'done' => (bool) $partner->kyc_submitted_at || $submitted > 0],
+            ['key' => 'documents', 'label' => 'KYC documents uploaded', 'done' => $submitted > 0 && $rejected === 0],
+            ['key' => 'verification', 'label' => 'Documents verified by admin', 'done' => $submitted > 0 && $verified >= $submitted],
+            ['key' => 'approval', 'label' => 'Final KYC approval', 'done' => $approved],
+        ];
+
+        if ($approved) {
+            $message = 'KYC approved. You can accept and perform jobs.';
+        } elseif ($partner->kyc_status === 'Rejected') {
+            $message = 'KYC needs correction'.($partner->kyc_rejected_reason ? ': '.$partner->kyc_rejected_reason : '.').' Update your documents so admin can review again.';
+        } else {
+            $message = 'KYC verification is in progress. You can use the panel now, but you can accept and perform jobs only after admin approves your KYC.';
+        }
+
+        return [
+            'status' => $partner->kyc_status ?: 'Pending',
+            'can_accept_jobs' => $approved,
+            'message' => $message,
+            'rejected_reason' => $partner->kyc_rejected_reason,
+            'documents' => ['submitted' => $submitted, 'verified' => $verified, 'rejected' => $rejected],
+            'steps' => $steps,
+            'remaining_steps' => collect($steps)->where('done', false)->pluck('label')->values()->all(),
+            'eligible_when' => $approved ? null : 'Once all remaining steps are completed and admin approves your KYC.',
         ];
     }
 
@@ -295,12 +336,11 @@ class PartnerKycController extends Controller
             ], 422);
         }
 
-        if ($partner->kyc_status !== 'Approved' || $partner->status !== 'Active') {
+        if (in_array(strtolower($partner->status ?? ''), ['blocked', 'suspended'], true)) {
             return response()->json([
-                'message' => 'Your vendor panel will unlock after super admin KYC approval.',
-                'kyc_status' => $partner->kyc_status,
+                'message' => 'Your vendor account is '.strtolower($partner->status).'. Please contact support.',
+                'errors' => ['login' => ['Your vendor account is '.strtolower($partner->status).'.']],
                 'can_login' => false,
-                'partner' => $this->publicPartner($partner),
             ], 403);
         }
 
@@ -335,6 +375,7 @@ class PartnerKycController extends Controller
         return response()->json([
             'message' => 'Vendor login successful.',
             'can_login' => true,
+            'kyc' => $this->kycSummary($partner),
             'partner' => $this->publicPartner($partner->fresh(), $token),
         ]);
     }
@@ -360,6 +401,119 @@ class PartnerKycController extends Controller
             'can_login' => true,
             'partner' => $this->publicPartner($partner, null),
         ]);
+    }
+
+    public function sendPasswordOtp(Request $request)
+    {
+        $data = $request->validate(['login' => ['required', 'string', 'max:255']]);
+        $partner = $this->findPartnerForReset($data['login']);
+
+        $throttleKey = 'vendor-reset:'.strtolower(trim($data['login']));
+        if ($wait = \App\Support\OtpThrottle::wait($throttleKey)) {
+            return \App\Support\OtpThrottle::tooManyResponse($wait, 'login');
+        }
+        $resendAfter = \App\Support\OtpThrottle::hit($throttleKey);
+
+        if ($partner) {
+            $otp = (string) random_int(100000, 999999);
+            Cache::put('vendor_password_reset_'.$partner->id, [
+                'otp_hash' => Hash::make($otp),
+                'attempts' => 0,
+                'verified' => false,
+                'reset_token_hash' => null,
+            ], now()->addMinutes(10));
+
+            app(\App\Support\SmsService::class)->sendOtp($partner->phone, $otp);
+            if ($partner->email) {
+                try {
+                    app(\App\Support\CustomerPasswordMailer::class)->sendOtp($partner->email, $partner->name ?: 'Vendor', $otp);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Vendor password reset OTP mail failed: '.$e->getMessage());
+                }
+            }
+        }
+
+        // Same response whether or not the account exists, so logins cannot be enumerated.
+        return response()->json([
+            'message' => 'If a vendor account exists for these details, an OTP has been sent to the registered mobile number and email.',
+            'resend_after' => $resendAfter,
+        ]);
+    }
+
+    public function verifyPasswordOtp(Request $request)
+    {
+        $data = $request->validate([
+            'login' => ['required', 'string', 'max:255'],
+            'otp' => ['required', 'digits:6'],
+        ]);
+
+        $partner = $this->findPartnerForReset($data['login']);
+        $key = $partner ? 'vendor_password_reset_'.$partner->id : null;
+        $reset = $key ? Cache::get($key) : null;
+
+        if (! $partner || ! is_array($reset) || ($reset['attempts'] ?? 0) >= 5 || ! Hash::check($data['otp'], (string) ($reset['otp_hash'] ?? ''))) {
+            if ($key && is_array($reset)) {
+                $reset['attempts'] = ($reset['attempts'] ?? 0) + 1;
+                Cache::put($key, $reset, now()->addMinutes(10));
+            }
+
+            return response()->json([
+                'message' => 'Invalid or expired OTP.',
+                'errors' => ['otp' => ['Invalid or expired OTP.']],
+            ], 422);
+        }
+
+        $resetToken = Str::random(64);
+        $reset['verified'] = true;
+        $reset['reset_token_hash'] = hash('sha256', $resetToken);
+        Cache::put($key, $reset, now()->addMinutes(10));
+
+        return response()->json([
+            'message' => 'OTP verified. You can now set a new password.',
+            'reset_token' => $resetToken,
+        ]);
+    }
+
+    public function resetPassword(Request $request)
+    {
+        $data = $request->validate([
+            'login' => ['required', 'string', 'max:255'],
+            'password' => ['required', 'string', 'min:8', 'max:100', 'confirmed'],
+            'reset_token' => ['required', 'string', 'size:64'],
+        ]);
+
+        $partner = $this->findPartnerForReset($data['login']);
+        $key = $partner ? 'vendor_password_reset_'.$partner->id : null;
+        $reset = $key ? Cache::get($key) : null;
+
+        if (
+            ! $partner
+            || ! is_array($reset)
+            || empty($reset['verified'])
+            || ! hash_equals((string) ($reset['reset_token_hash'] ?? ''), hash('sha256', $data['reset_token']))
+        ) {
+            return response()->json(['message' => 'Password reset session has expired. Please request a new OTP.'], 422);
+        }
+
+        $partner->forceFill(['password' => $data['password']])->save();
+        $partner->tokens()->delete();
+        Cache::forget($key);
+
+        return response()->json(['message' => 'Password changed successfully. Please login with your new password.']);
+    }
+
+    private function findPartnerForReset(string $login): ?Partner
+    {
+        $login = trim($login);
+        $partner = str_contains($login, '@')
+            ? $this->findPartnerByEmail($login)
+            : $this->findPartnerByPhone(preg_replace('/\D+/', '', $login) ?: $login);
+
+        if (! $partner || in_array(strtolower($partner->status ?? ''), ['deleted', 'inactive_deleted'], true)) {
+            return null;
+        }
+
+        return $partner;
     }
 
     public function logout(Request $request)

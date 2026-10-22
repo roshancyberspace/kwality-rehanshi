@@ -172,7 +172,24 @@ class VendorJobController extends CrudController
                 abort(403, 'You can manage only your own assigned requests.');
             }
 
+            if ($actorPartnerId) {
+                $actor = Partner::find($actorPartnerId);
+                $statusChange = $request->input('status');
+                if ($actor && ($actor->kyc_status !== 'Approved' || $actor->status !== 'Active')
+                    && $statusChange && $statusChange !== $job->status) {
+                    abort(403, 'Your KYC verification is not approved yet. You can accept and perform jobs once admin approves your KYC.');
+                }
+            }
+
             $data = $this->validatedData($request);
+            $bypass = data_get($data, 'metadata.otp_bypass');
+            $isNewBypass = is_array($bypass) && ! data_get($job->metadata, 'otp_bypass');
+            if ($isNewBypass && mb_strlen(trim((string) ($bypass['reason'] ?? ''))) < 5) {
+                throw ValidationException::withMessages([
+                    'metadata.otp_bypass.reason' => 'Please give a short reason for completing without the customer OTP.',
+                ]);
+            }
+
             if (($data['status'] ?? null) === 'Completed' && $this->isCodJob($job, $data) && ! data_get($data, 'metadata.payment_confirmation.cod_marked_paid')) {
                 throw ValidationException::withMessages([
                     'metadata.payment_confirmation.cod_marked_paid' => 'Mark COD payment as paid before completing this booking.',
@@ -182,10 +199,78 @@ class VendorJobController extends CrudController
             $job->update($data);
             $this->syncBookingFromJob($job->fresh());
 
+            if ($isNewBypass) {
+                $this->recordOtpBypass($job->fresh(), $bypass);
+            }
+
             return $job->fresh();
         });
 
         return response()->json($record);
+    }
+
+    /**
+     * Vendor finished the job without the customer's OTP: keep the reason on the booking
+     * for admin review, optionally flag the customer, and notify admin.
+     */
+    private function recordOtpBypass(VendorJob $job, array $bypass): void
+    {
+        $booking = Booking::query()
+            ->when($job->metadata['booking_id'] ?? null, fn ($query, $id) => $query->whereKey($id), fn ($query) => $query->where('booking_no', $job->job_no))
+            ->first();
+
+        $record = [
+            'reason' => trim((string) $bypass['reason']),
+            'flag_customer' => (bool) ($bypass['flag_customer'] ?? false),
+            'partner_id' => $job->partner_id,
+            'partner_name' => $job->metadata['partner_name'] ?? null,
+            'recorded_at' => now()->toISOString(),
+            'job_status' => $job->status,
+        ];
+
+        if ($booking) {
+            $metadata = $booking->metadata ?? [];
+            $metadata['otp_bypass'] = $record;
+            $booking->update([
+                'metadata' => $metadata,
+                'timeline' => [...($booking->timeline ?? []), 'Vendor completed without customer OTP: '.$record['reason']],
+            ]);
+        }
+
+        if ($record['flag_customer'] && $booking?->customer_phone) {
+            $digits = substr(preg_replace('/\D+/', '', $booking->customer_phone), -10);
+            $customer = \App\Models\CustomerProfile::query()->where('phone', 'like', '%'.$digits)->first();
+            if ($customer) {
+                $customerMeta = $customer->metadata ?? [];
+                $customerMeta['vendor_flags'] = [
+                    ...($customerMeta['vendor_flags'] ?? []),
+                    [
+                        'booking_no' => $booking->booking_no,
+                        'reason' => $record['reason'],
+                        'partner_id' => $job->partner_id,
+                        'flagged_at' => now()->toISOString(),
+                    ],
+                ];
+                $customer->forceFill(['metadata' => $customerMeta])->save();
+            }
+        }
+
+        AdminNotification::create([
+            'channel' => 'Booking',
+            'audience' => 'Super Admin',
+            'title' => $record['flag_customer'] ? 'Job completed without OTP - customer flagged' : 'Job completed without customer OTP',
+            'message' => "{$job->job_no} - {$job->service_name}: ".($record['partner_name'] ?: 'Vendor')." completed without OTP. Reason: {$record['reason']}",
+            'status' => 'Sent',
+            'sent_at' => now(),
+            'metadata' => [
+                'booking_id' => $booking?->id,
+                'booking_no' => $job->job_no,
+                'job_id' => $job->id,
+                'partner_id' => $job->partner_id,
+                'related_type' => 'Booking',
+                'otp_bypass' => $record,
+            ],
+        ]);
     }
 
     public function uploadPhotos(Request $request, VendorJob $vendorJob)
@@ -458,6 +543,7 @@ class VendorJobController extends CrudController
 
         if ($job->status === 'Completed') {
             app(WalletManager::class)->syncBooking($booking);
+            app(\App\Support\PayPalPayoutService::class)->dispatchForBooking($booking->fresh());
             app(BookingAutoAssignmentManager::class)->processDueBookings();
         }
 

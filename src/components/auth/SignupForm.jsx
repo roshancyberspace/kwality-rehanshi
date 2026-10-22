@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import useResendCountdown from '../../hooks/useResendCountdown'
+import { useRef, useState } from 'react'
 import { frontendApi } from '../../services/frontendApi'
 import { notify } from '../../utils/feedback'
 
@@ -10,7 +11,7 @@ function SignupForm({ onLoginSuccess, onShowLogin, onStepChange }) {
   const [fieldErrors, setFieldErrors] = useState({})
   const [form, setForm] = useState({ email: '', name: '', password: '', confirmPassword: '', phone: '', otp: '' })
   const [signupToken, setSignupToken] = useState('')
-  const [resendIn, setResendIn] = useState(0)
+  const [resendIn, setResendIn] = useResendCountdown()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -21,19 +22,6 @@ function SignupForm({ onLoginSuccess, onShowLogin, onStepChange }) {
     onStepChange?.(nextStep)
   }
 
-  useEffect(() => {
-    if (resendIn <= 0) return
-    const timer = window.setInterval(() => {
-      setResendIn((current) => {
-        if (current <= 1) {
-          window.clearInterval(timer)
-          return 0
-        }
-        return current - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [resendIn])
 
   const updateForm = (field, value) => {
     setError('')
@@ -69,7 +57,7 @@ function SignupForm({ onLoginSuccess, onShowLogin, onStepChange }) {
   const validateStep1 = () => {
     const errors = {}
     if (!form.name.trim()) errors.name = 'Name is required'
-    if (!form.email.trim()) errors.email = 'Email is required'
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim())) errors.email = 'Enter a valid email address'
     if (!form.phone.trim()) errors.phone = 'Mobile number is required'
     else if (!/^\d{10}$/.test(form.phone.replace(/\D/g, ''))) errors.phone = 'Mobile number must be exactly 10 digits'
 
@@ -92,7 +80,7 @@ function SignupForm({ onLoginSuccess, onShowLogin, onStepChange }) {
         phone: form.phone.replace(/\D/g, ''),
       })
       notify(response?.message || 'Verification OTP sent to your mobile number and email', { tone: 'success' })
-      setResendIn(Number(response?.resend_after) || 45)
+      setResendIn(Number(response?.resend_after) || 0)
       changeStep(2)
     } catch (requestError) {
       const errors = requestError.errors || {}
@@ -118,8 +106,9 @@ function SignupForm({ onLoginSuccess, onShowLogin, onStepChange }) {
         phone: form.phone.replace(/\D/g, ''),
       })
       notify(response?.message || 'New verification OTP sent to your mobile number', { tone: 'success' })
-      setResendIn(Number(response?.resend_after) || 45)
+      setResendIn(Number(response?.resend_after) || 0)
     } catch (requestError) {
+      if (requestError.retryAfter) setResendIn(requestError.retryAfter)
       notify(requestError.message || 'Unable to resend OTP. Please try again.', { tone: 'error' })
     } finally {
       setIsSubmitting(false)
@@ -231,7 +220,7 @@ function SignupForm({ onLoginSuccess, onShowLogin, onStepChange }) {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700">Email Address</label>
+              <label className="text-xs font-semibold text-slate-700">Email Address (optional)</label>
               <input
                 className={`mt-1 h-10 w-full rounded-xl border bg-slate-50/50 px-3 text-xs font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#003F86] focus:bg-white focus:ring-2 focus:ring-[#003F86]/10 ${fieldErrors.email ? 'border-rose-500 bg-rose-50/20' : 'border-slate-200'}`}
                 onBlur={() => checkAvailabilityField('email', form.email)}

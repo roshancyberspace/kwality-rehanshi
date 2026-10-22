@@ -14,6 +14,7 @@ const badgeStyles = {
   Failed: 'bg-rose-50 text-rose-700 ring-rose-200',
   Cash: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
   Approved: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
+  Accepted: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
   Rejected: 'bg-rose-50 text-rose-700 ring-rose-200',
   Available: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
   Busy: 'bg-amber-50 text-amber-800 ring-amber-200',
@@ -24,12 +25,20 @@ const badgeStyles = {
 
 export function StatusBadge({ children }) {
   const key = String(children || '').trim()
-  const matchedStyle = badgeStyles[key] ||
-    badgeStyles[key.charAt(0).toUpperCase() + key.slice(1).toLowerCase()] ||
-    (key.toLowerCase().includes('delete') ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-slate-100 text-slate-700 ring-slate-200')
+  const isNegative = /reject|cancel/i.test(key)
+  const isPositive = !isNegative && /accept|approv/i.test(key)
+  const matchedStyle = isNegative
+    ? 'bg-rose-50 text-rose-700 ring-rose-300'
+    : isPositive
+      ? 'bg-[#EEF9E8] text-[#2F7D14] ring-[#67B529]/40'
+      : badgeStyles[key] ||
+        badgeStyles[key.charAt(0).toUpperCase() + key.slice(1).toLowerCase()] ||
+        (key.toLowerCase().includes('delete') ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-slate-100 text-slate-700 ring-slate-200')
 
   return (
-    <span className={`inline-flex h-5 max-w-full items-center truncate rounded-full px-2 text-[11px] font-bold ring-1 ring-inset ${matchedStyle}`}>
+    <span className={`inline-flex h-5 max-w-full items-center gap-1 truncate rounded-full px-2 text-[11px] font-bold ring-1 ring-inset ${matchedStyle}`}>
+      {isNegative ? <span aria-hidden="true" className="text-[10px] leading-none">✕</span> : null}
+      {isPositive ? <span aria-hidden="true" className="text-[10px] leading-none">✓</span> : null}
       {children}
     </span>
   )

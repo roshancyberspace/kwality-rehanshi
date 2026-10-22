@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Swal from 'sweetalert2'
 import { ActionButton, Panel, StatusBadge } from '../../components/admin/AdminUI'
 import { buildVendorPublicPath, defaultMembership, IdentityCard } from '../../components/vendor/MembershipAssets'
@@ -465,6 +465,10 @@ function PartnerDetailsPage({ adminProfile, onBackHome, onOpenPartnerEdit, onTab
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [isIdCardOpen, setIsIdCardOpen] = useState(false)
+  const [idCardEdit, setIdCardEdit] = useState(null)
+  const [idCardSaving, setIdCardSaving] = useState(false)
+  const [idCardDownloading, setIdCardDownloading] = useState(false)
+  const idCardDownloadRef = useRef(null)
 
   const loadPartner = async () => {
     setLoading(true)
@@ -725,6 +729,39 @@ function PartnerDetailsPage({ adminProfile, onBackHome, onOpenPartnerEdit, onTab
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean),
+  }
+
+  const toDateInput = (value) => (value ? String(value).slice(0, 10) : '')
+
+  const openIdCardEdit = () => {
+    const meta = partner?.metadata || {}
+    setIdCardEdit({
+      blood_group: meta.blood_group || '',
+      date_of_birth: toDateInput(meta.date_of_birth),
+      designation: previewMembership.designation || '',
+      gender: meta.gender || '',
+      id_card_no: previewMembership.id_card_no || '',
+      member_since: toDateInput(previewMembership.member_since),
+      valid_until: toDateInput(previewMembership.valid_until),
+    })
+  }
+
+  const saveIdCard = async (event) => {
+    event.preventDefault()
+    setIdCardSaving(true)
+    try {
+      const response = await adminApi.updatePartnerIdCard(partner.id, idCardEdit)
+      const nextPartner = { ...partner, ...(response.partner || {}) }
+      setPartner(nextPartner)
+      setMembershipForm(defaultMembership(nextPartner))
+      setIdCardEdit(null)
+      notify(response.message || 'ID card details updated.', { tone: 'success' })
+    } catch (requestError) {
+      const firstError = Object.values(requestError.errors || {})[0]?.[0]
+      notify(firstError || requestError.message || 'Unable to update ID card details.', { tone: 'error' })
+    } finally {
+      setIdCardSaving(false)
+    }
   }
 
   return (
@@ -1002,18 +1039,90 @@ function PartnerDetailsPage({ adminProfile, onBackHome, onOpenPartnerEdit, onTab
         )}
       </div>
       {isIdCardOpen && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 backdrop-blur-md p-4 animate-modal-fade">
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/50 backdrop-blur-md p-4 animate-modal-fade">
           <div className="w-full max-w-md overflow-hidden rounded-lg bg-white shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-              <h3 className="text-lg font-black text-slate-800">Vendor ID Card</h3>
-              <button className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-700" onClick={() => setIsIdCardOpen(false)} title="Close" type="button">
+              <h3 className="mr-auto text-lg font-black text-slate-800">{idCardEdit ? 'Edit ID card details' : 'Vendor ID Card'}</h3>
+              {!idCardEdit && (
+                <button className={`grid h-9 w-9 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-[#003F86] disabled:cursor-wait disabled:opacity-50`} disabled={idCardDownloading} onClick={() => idCardDownloadRef.current?.()} title="Download ID card as PDF" type="button">
+                  {idCardDownloading ? (
+                    <svg aria-hidden="true" className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" d="M4 12a8 8 0 0 1 8-8v8H4z" fill="currentColor" />
+                    </svg>
+                  ) : (
+                    <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                      <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" />
+                    </svg>
+                  )}
+                </button>
+              )}
+              {canEditPartner && !idCardEdit && (
+                <button className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-[#003F86]" onClick={openIdCardEdit} title="Edit ID card details" type="button">
+                  <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                </button>
+              )}
+              <button className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-700" onClick={() => { setIdCardEdit(null); setIsIdCardOpen(false) }} title="Close" type="button">
                 <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" viewBox="0 0 24 24">
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
               </button>
             </div>
             <div className="p-5">
-              <IdentityCard membership={previewMembership} partner={partner} profilePicture={profilePicture} />
+              {idCardEdit ? (
+                <form className="grid grid-cols-2 gap-x-3 gap-y-3" onSubmit={saveIdCard}>
+                  {[
+                    ['id_card_no', 'ID card no', 'text', ''],
+                    ['date_of_birth', 'Date of birth', 'date', ''],
+                    ['designation', 'Designation', 'text', 'col-span-2'],
+                    ['member_since', 'Join date', 'date', ''],
+                    ['valid_until', 'Expire date', 'date', ''],
+                  ].map(([field, label, type, span]) => (
+                    <label className={`block ${span}`} key={field}>
+                      <span className="text-[11px] font-black uppercase tracking-wide text-slate-500">{label}</span>
+                      <input
+                        className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-[#003F86] focus:ring-2 focus:ring-[#003F86]/10"
+                        onChange={(event) => setIdCardEdit((current) => ({ ...current, [field]: event.target.value }))}
+                        type={type}
+                        value={idCardEdit[field]}
+                      />
+                    </label>
+                  ))}
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-wide text-slate-500">Blood group</span>
+                    <select
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-[#003F86]"
+                      onChange={(event) => setIdCardEdit((current) => ({ ...current, blood_group: event.target.value }))}
+                      value={idCardEdit.blood_group}
+                    >
+                      <option value="">Not set</option>
+                      {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((group) => <option key={group} value={group}>{group}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-wide text-slate-500">Sex</span>
+                    <select
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-[#003F86]"
+                      onChange={(event) => setIdCardEdit((current) => ({ ...current, gender: event.target.value }))}
+                      value={idCardEdit.gender}
+                    >
+                      <option value="">Not set</option>
+                      {['Male', 'Female', 'Other'].map((gender) => <option key={gender} value={gender}>{gender}</option>)}
+                    </select>
+                  </label>
+                  <div className="col-span-2 mt-1 flex justify-end gap-2">
+                    <button className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-black text-slate-600 transition hover:border-slate-900 hover:text-slate-900" onClick={() => setIdCardEdit(null)} type="button">Cancel</button>
+                    <button className="h-10 rounded-lg bg-[#003F86] px-5 text-sm font-black text-white transition hover:bg-[#0054A6] disabled:opacity-60" disabled={idCardSaving} type="submit">
+                      {idCardSaving ? 'Saving...' : 'Save'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <IdentityCard downloadRef={idCardDownloadRef} hideDownload membership={previewMembership} onBusyChange={setIdCardDownloading} partner={partner} profilePicture={profilePicture} />
+              )}
             </div>
           </div>
         </div>

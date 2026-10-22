@@ -72,19 +72,9 @@ class GuestCartAuthController extends Controller
         }
 
         $cacheKey = $this->otpCacheKey($identifier);
-        $existing = Cache::get($cacheKey);
-
-        if (is_array($existing) && ! empty($existing['last_sent_at'])) {
-            $elapsed = \Illuminate\Support\Carbon::parse($existing['last_sent_at'])->diffInSeconds(now());
-            if ($elapsed < self::RESEND_COOLDOWN_SECONDS) {
-                $wait = self::RESEND_COOLDOWN_SECONDS - $elapsed;
-
-                return response()->json([
-                    'message' => "Please wait {$wait}s before requesting another OTP.",
-                    'errors' => ['login' => ["Please wait {$wait}s before requesting another OTP."]],
-                    'retry_after' => $wait,
-                ], 429);
-            }
+        $throttleKey = 'guest:'.$identifier;
+        if ($wait = \App\Support\OtpThrottle::wait($throttleKey)) {
+            return \App\Support\OtpThrottle::tooManyResponse($wait, 'login');
         }
 
         $customer = $this->findCustomerByIdentifier($identifier);
@@ -102,6 +92,7 @@ class GuestCartAuthController extends Controller
         ];
 
         Cache::put($cacheKey, $payload, now()->addMinutes(self::OTP_TTL_MINUTES));
+        $resendAfter = \App\Support\OtpThrottle::hit($throttleKey);
 
         $sentViaSms = false;
         if ($channel === 'phone' || ! empty($customer?->phone)) {
@@ -142,7 +133,7 @@ class GuestCartAuthController extends Controller
             'masked_destination' => $channel === 'email'
                 ? $this->maskEmail($identifier)
                 : $this->maskPhone($identifier),
-            'resend_after' => self::RESEND_COOLDOWN_SECONDS,
+            'resend_after' => $resendAfter,
         ];
 
         return response()->json($response);
@@ -252,19 +243,23 @@ class GuestCartAuthController extends Controller
         if ($channel === 'email') {
             $email = $primary;
             $phone = trim((string) ($data['phone'] ?? ''));
-            if ($phone === '') {
+            $phoneDigits = preg_replace('/\D+/', '', $phone) ?: '';
+            if (strlen($phoneDigits) < 10) {
                 throw ValidationException::withMessages([
-                    'phone' => ['Mobile number is required.'],
+                    'phone' => ['A valid 10-digit mobile number is required.'],
                 ]);
             }
+            $phone = substr($phoneDigits, -10);
         } else {
             $phone = $primary;
-            $email = trim((string) ($data['email'] ?? ''));
-            if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            // Email is optional for phone sign-ups; when given it must be valid.
+            $email = strtolower(trim((string) ($data['email'] ?? '')));
+            if ($email !== '' && ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 throw ValidationException::withMessages([
-                    'email' => ['A valid email address is required.'],
+                    'email' => ['Please enter a valid email address.'],
                 ]);
             }
+            $email = $email === '' ? null : $email;
         }
 
         // OTP-verified identifier must still be free (race / account created elsewhere).
@@ -288,7 +283,9 @@ class GuestCartAuthController extends Controller
         );
 
         if ($secondaryErrors !== []) {
-            $message = 'This email/mobile number is already registered with another account. Please use a different one.';
+            $message = $channel === 'phone'
+                ? 'This email is already registered with another account. Please use a different one or leave it blank.'
+                : 'This mobile number is already registered with another account. Please use a different one.';
 
             return response()->json([
                 'message' => $message,
@@ -312,8 +309,8 @@ class GuestCartAuthController extends Controller
                 'otp_verified_channel' => $channel,
                 'is_phone_verified' => $channel === 'phone',
                 'phone_verified_at' => $channel === 'phone' ? now()->toIso8601String() : null,
-                'is_email_verified' => $channel === 'email',
-                'email_verified_at' => $channel === 'email' ? now()->toIso8601String() : null,
+                'is_email_verified' => $channel === 'email' && $email !== null,
+                'email_verified_at' => $channel === 'email' && $email !== null ? now()->toIso8601String() : null,
             ],
         ]);
 
