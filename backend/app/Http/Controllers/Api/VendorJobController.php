@@ -544,6 +544,7 @@ class VendorJobController extends CrudController
         if ($job->status === 'Completed') {
             app(WalletManager::class)->syncBooking($booking);
             app(\App\Support\PayPalPayoutService::class)->dispatchForBooking($booking->fresh());
+            app(\App\Support\VendorReferralManager::class)->handleBookingCompleted($booking->fresh());
             app(BookingAutoAssignmentManager::class)->processDueBookings();
         }
 

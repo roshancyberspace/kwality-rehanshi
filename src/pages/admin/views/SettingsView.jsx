@@ -19,6 +19,7 @@ const settingTabs = [
   { group: 'social_links', title: 'Social Links', subtitle: 'Social platform icons and footer links.' },
   { group: 'payment_methods', title: 'Payment Methods', subtitle: 'Cash, wallet and online gateway controls.' },
   { group: 'auto_assignment', title: 'Auto Assignment', subtitle: 'Automatic admin approval and vendor assignment for new bookings.' },
+  { group: 'vendor_referral', title: 'Vendor Referral', subtitle: 'Referral bonus amount and approval rules for vendor invites.' },
   { group: 'sidebar_nav', title: 'Sidebar Menu', subtitle: 'Rearrange admin sidebar groups and links.' },
   { group: 'legal', title: 'Legal Texts', subtitle: 'Copyright, powered by and footer bottom text.' },
 ]
@@ -43,6 +44,11 @@ const settingFields = {
     ['copyright_text', 'Copyright text', 'text'],
     ['powered_by_text', 'Powered by text', 'text'],
     ['footer_bottom_text', 'Footer bottom text', 'text'],
+  ],
+  vendor_referral: [
+    ['enabled', 'Referral program enabled', 'checkbox'],
+    ['bonus_amount', 'Bonus per successful referral (Rs. 50 - 100)', 'number'],
+    ['auto_credit', 'Credit bonus automatically (flagged referrals always need approval)', 'checkbox'],
   ],
   auto_assignment: [
     ['auto_approve', 'Automatic Admin Approval', 'checkbox', 'half', 'Automatically approve new customer bookings.'],
@@ -94,6 +100,11 @@ const defaults = {
     copyright_text: '(c) 2026 Rehanshi. All rights reserved.',
     footer_bottom_text: 'Transparent pricing | Trained professionals | Quality assured',
     powered_by_text: 'Powered by KwalityCareServices',
+  },
+  vendor_referral: {
+    auto_credit: '1',
+    bonus_amount: '50',
+    enabled: '1',
   },
   auto_assignment: {
     auto_approve: '1',
@@ -563,7 +574,7 @@ function SettingsView() {
                       onChange={(event) => updateForm(activeGroup, key, event.target.checked ? '1' : '0')}
                       type="checkbox"
                     />
-                    {String(form[activeGroup]?.[key] || '0') === '1' ? 'Circular' : 'Rectangular'}
+                    {String(form[activeGroup]?.[key] || '0') === '1' ? (key === 'logo_is_circular' ? 'Circular' : 'On') : (key === 'logo_is_circular' ? 'Rectangular' : 'Off')}
                   </label>
                 ) : key === 'logo_url' ? (
                   <div className="mt-1">

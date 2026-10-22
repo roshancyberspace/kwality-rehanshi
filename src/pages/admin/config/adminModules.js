@@ -648,6 +648,26 @@ export const moduleConfigs = {
     ],
     columns: [['partner_name', 'Partner'], ['booking_no', 'Booking'], ['jobs', 'Jobs'], ['earnings', 'Earnings'], ['commission', 'Commission'], ['pending', 'Pending'], ['paid', 'Paid'], ['status', 'Status'], ['paypal_status', 'PayPal'], ['paypal_transaction_id', 'PayPal ref']],
   },
+  'Vendor Referrals': {
+    endpoint: '/vendor-referrals',
+    title: 'Vendor Referrals & Bonus',
+    subtitle: 'Track vendor-to-vendor referrals and approve, reject or adjust bonuses. Bonus amount is set under Settings > Vendor Referral.',
+    readOnly: true,
+    dateRangeFilter: true,
+    fields: [
+      { name: 'status', label: 'Status', type: 'select', options: ['Registered', 'Flagged', 'Pending Approval', 'Credited', 'Rejected'] },
+    ],
+    columns: [
+      ['referrer_name', 'Referrer'],
+      ['referral_code', 'Code'],
+      ['referred_name', 'Referred vendor'],
+      ['referred_phone', 'Phone'],
+      ['first_booking_no', 'First booking'],
+      ['bonus_amount', 'Bonus'],
+      ['status', 'Status'],
+      ['flags', 'Fraud checks'],
+    ],
+  },
   'Vendor Wallet': {
     endpoint: '/vendor-wallets',
     title: 'Vendor Wallet Summary',

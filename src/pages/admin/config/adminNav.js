@@ -23,6 +23,7 @@ export const adminNavItems = [
   ['Vendor Wallet', 'wallet'],
   ['Customer Wallet', 'wallet'],
   ['Payouts', 'cash'],
+  ['Vendor Referrals', 'gift'],
   ['Offers & Coupons', 'tag'],
   ['App Content', 'image'],
   ['Mobile Banners', 'smartphone'],
@@ -86,6 +87,7 @@ export const adminNavSections = [
       ['Vendor Wallet', 'wallet'],
       ['Customer Wallet', 'wallet'],
       ['Payouts', 'cash'],
+      ['Vendor Referrals', 'gift'],
     ],
   },
   {

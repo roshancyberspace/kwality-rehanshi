@@ -126,7 +126,7 @@ function TableThumbnail({ isPerson, name, src }) {
   )
 }
 
-export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChangeUserPasswords, onApproveKyc, onBookingCancel, onBookingDetails, onChangeUserPassword, onCustomerDetails, onDelete, onEdit, onPartnerAvailabilityChange, onPartnerStatusChange, onPayoutPaypal, onRejectKyc, onView, onViewMetadata, onViewNotificationReport, onViewPermissions }) => [
+export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChangeUserPasswords, onApproveKyc, onBookingCancel, onBookingDetails, onChangeUserPassword, onCustomerDetails, onDelete, onEdit, onPartnerAvailabilityChange, onPartnerStatusChange, onPayoutPaypal, onReferralAction, onRejectKyc, onView, onViewMetadata, onViewNotificationReport, onViewPermissions }) => [
   ...config.columns.map(([key, label, className]) => ({
     key,
     label,
@@ -352,6 +352,29 @@ export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChan
               </svg>
             </ActionIconButton>
           )}
+          {config.endpoint === '/vendor-referrals' && ['Pending Approval', 'Flagged'].includes(row.status) && row.qualified_at && (
+            <ActionIconButton isLoading={actionLoadingId === 'action'} label="Approve & credit bonus" onClick={() => onReferralAction(row, 'approve')}>
+              <svg aria-hidden="true" className="h-4 w-4 text-[#67B529]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <path d="m5 13 4 4L19 7" />
+              </svg>
+            </ActionIconButton>
+          )}
+          {config.endpoint === '/vendor-referrals' && row.status !== 'Rejected' && (
+            <ActionIconButton isLoading={actionLoadingId === 'action'} label="Adjust bonus" onClick={() => onReferralAction(row, 'adjust')}>
+              <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </ActionIconButton>
+          )}
+          {config.endpoint === '/vendor-referrals' && row.status !== 'Rejected' && (
+            <ActionIconButton isLoading={actionLoadingId === 'action'} label="Reject referral" onClick={() => onReferralAction(row, 'reject')} tone="danger">
+              <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </ActionIconButton>
+          )}
           {config.endpoint === '/payouts' && row.metadata?.paypal && row.status !== 'Paid' && (
             <ActionIconButton isLoading={actionLoadingId === 'action'} label={row.paypal_error ? `Retry PayPal (${row.paypal_error})` : 'Retry PayPal payout'} onClick={() => onPayoutPaypal(row, 'retry')}>
               <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
@@ -376,20 +399,24 @@ export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChan
               </svg>
             </ActionIconButton>
           )}
-          <ActionIconButton isLoading={actionLoadingId === 'action'} label="Edit" onClick={() => onEdit(row)}>
-            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-            </svg>
-          </ActionIconButton>
-          <ActionIconButton isLoading={actionLoadingId === 'action'} label="Delete" onClick={() => onDelete(row)} tone="danger">
-            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
-              <path d="M3 6h18" />
-              <path d="M8 6V4h8v2" />
-              <path d="M19 6 18 20H6L5 6" />
-              <path d="M10 11v5M14 11v5" />
-            </svg>
-          </ActionIconButton>
+          {!config.readOnly && (
+            <>
+              <ActionIconButton isLoading={actionLoadingId === 'action'} label="Edit" onClick={() => onEdit(row)}>
+                <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </ActionIconButton>
+              <ActionIconButton isLoading={actionLoadingId === 'action'} label="Delete" onClick={() => onDelete(row)} tone="danger">
+                <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="M19 6 18 20H6L5 6" />
+                  <path d="M10 11v5M14 11v5" />
+                </svg>
+              </ActionIconButton>
+            </>
+          )}
           <RowActionsMenu items={menuItems} />
         </div>
       )

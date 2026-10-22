@@ -342,7 +342,24 @@ function SearchableMultiSelect({
   )
 }
 
+const REFERRAL_STORAGE_KEY = 'kwalitycare_vendor_referral_code'
+
+// ?ref=CODE on the invite link; remembered so a reload or multi-step draft keeps it.
+const readInitialReferralCode = () => {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('ref')
+    if (fromUrl) {
+      window.localStorage.setItem(REFERRAL_STORAGE_KEY, fromUrl.trim().toUpperCase())
+      return fromUrl.trim().toUpperCase()
+    }
+    return window.localStorage.getItem(REFERRAL_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
 function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorLogin }) {
+  const [referralCode, setReferralCode] = useState(readInitialReferralCode)
   const { logoUrl } = getBrandingDisplay(appSettings)
   const [requirements, setRequirements] = useState(emptyRequirements)
   const [form, setForm] = useState(() => restoreFormFromDraft(readOnboardingDraft()?.form))
@@ -862,12 +879,15 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
         payload.append(key, value)
       })
       payload.append('onboarding_step', 'review')
+      if (referralCode.trim()) payload.append('referral_code', referralCode.trim().toUpperCase())
       requiredDocuments.forEach((_, index) => {
         if (files[index]) payload.append(`document_${index}`, files[index])
       })
 
       const response = await vendorApi.register(payload)
       clearOnboardingDraft()
+      try { window.localStorage.removeItem(REFERRAL_STORAGE_KEY) } catch { /* ignore */ }
+      setReferralCode('')
       setStatus({ message: response.message, tone: 'success' })
       setActiveStep(0)
       setForm(initialForm)
@@ -880,6 +900,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
       const nextErrors = {}
       if (apiErrors.phone?.[0]) nextErrors.phone = apiErrors.phone[0]
       if (apiErrors.email?.[0]) nextErrors.email = apiErrors.email[0]
+      if (apiErrors.referral_code?.[0]) nextErrors.referral_code = apiErrors.referral_code[0]
 
       if (Object.keys(nextErrors).length) {
         setFieldErrors(nextErrors)
@@ -1006,6 +1027,10 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                     onChange={updateField}
                   />
                   <Field error={fieldErrors.password} label="Password" minLength={6} name="password" required type="password" value={form.password} onChange={updateField} />
+                  <Field error={fieldErrors.referral_code} label="Referral code (optional)" maxLength={20} name="referral_code" placeholder="Invited by a vendor? Enter their code" value={referralCode} onChange={(_, value) => {
+                    setFieldErrors((current) => ({ ...current, referral_code: '' }))
+                    setReferralCode(value.toUpperCase())
+                  }} />
                 </div>
               )}
 

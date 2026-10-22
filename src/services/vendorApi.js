@@ -75,6 +75,7 @@ export const vendorApi = {
   }),
   submitHelpRequest: async (formData) => request('/partners/me/support-tickets', { body: formData, method: 'POST' }),
   helpRequests: async () => request('/partners/me/support-tickets'),
+  referrals: async () => request('/partners/me/referrals'),
   me: () => request('/partners/me', { method: 'GET' }),
   wallet: async (partnerName, partnerId) => request('/vendor-wallets', { params: { q: partnerName, partner_id: partnerId, per_page: 1 } }),
   walletTransactions: async (partnerId) => request('/wallet-transactions', { params: { wallet_type: 'Vendor', partner_id: partnerId, per_page: 100 } }),

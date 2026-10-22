@@ -1009,6 +1009,61 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     }
   }
 
+  const handleReferralAction = async (referral, mode) => {
+    let run
+    if (mode === 'approve') {
+      const confirmed = await askConfirmation({
+        confirmButtonText: 'Approve & credit',
+        text: `Rs. ${referral.bonus_amount} will be added to the wallet of ${referral.referrer_name}.`,
+        title: 'Approve referral bonus?',
+        tone: 'question',
+      })
+      if (!confirmed) return
+      run = () => adminApi.referralApprove(referral.id)
+    } else if (mode === 'reject') {
+      const reason = await askTextInput({
+        confirmButtonText: 'Reject referral',
+        inputLabel: 'Reason',
+        inputPlaceholder: 'Example: Duplicate or fake account.',
+        requiredMessage: 'Please enter a reason.',
+        text: referral.status === 'Credited' ? 'The credited bonus will be taken back from the vendor wallet.' : 'This referral will not earn a bonus.',
+        title: 'Reject referral?',
+        tone: 'danger',
+      })
+      if (!reason) return
+      run = () => adminApi.referralReject(referral.id, reason)
+    } else {
+      const value = await askTextInput({
+        confirmButtonText: 'Save amount',
+        inputLabel: 'Bonus amount (Rs.)',
+        inputPlaceholder: String(referral.bonus_amount || ''),
+        requiredMessage: 'Please enter an amount.',
+        text: referral.status === 'Credited' ? 'Only the difference will be posted to the vendor wallet.' : 'This amount will be credited when the referral is approved.',
+        title: 'Adjust referral bonus',
+        tone: 'question',
+      })
+      if (!value) return
+      const amount = Number(value)
+      if (!Number.isFinite(amount) || amount < 0) {
+        showErrorAlert('Invalid amount', 'Enter a valid non-negative amount.')
+        return
+      }
+      run = () => adminApi.referralAdjust(referral.id, amount)
+    }
+
+    setActionLoadingId('action')
+    try {
+      const result = await run()
+      showSuccessAlert(`Referral ${String(result?.status || 'updated').toLowerCase()}`)
+      await loadModule('Vendor Referrals')
+    } catch (requestError) {
+      setError(requestError.message)
+      showErrorAlert('Referral update failed', requestError.message)
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
   const handlePayoutPaypal = async (payout, mode) => {
     setActionLoadingId('action')
     try {
@@ -1308,6 +1363,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     onPartnerAvailabilityChange: changePartnerAvailability,
     onPartnerStatusChange: changePartnerStatus,
     onPayoutPaypal: handlePayoutPaypal,
+    onReferralAction: handleReferralAction,
     onRejectKyc: rejectPartnerKyc,
     onView: (partner) => {
       if (!partner?.id) {

@@ -47,6 +47,8 @@ class Partner extends Model
         'status',
         'metadata',
         'service_experience_years',
+        'referral_code',
+        'referred_by_partner_id',
     ];
 
     protected $hidden = ['password'];

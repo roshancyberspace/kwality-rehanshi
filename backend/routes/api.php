@@ -35,6 +35,7 @@ use App\Http\Controllers\Api\SupportTicketController;
 use App\Http\Controllers\Api\TestimonialController;
 use App\Http\Controllers\Api\RateItemController;
 use App\Http\Controllers\Api\VendorJobController;
+use App\Http\Controllers\Api\VendorReferralController;
 use App\Http\Controllers\Api\VendorWalletController;
 use App\Http\Controllers\Api\WalletTransactionController;
 use App\Http\Controllers\Api\AccountDeletionController;
@@ -57,6 +58,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:partner')->group(function () {
         Route::get('partners/me', [PartnerKycController::class, 'me']);
         Route::get('partners/me/support-tickets', [SupportTicketController::class, 'partnerTickets']);
+        Route::get('partners/me/referrals', [VendorReferralController::class, 'mine']);
         Route::post('partners/me/support-tickets', [SupportTicketController::class, 'raiseFromPartner']);
     });
 
@@ -159,6 +161,10 @@ Route::prefix('v1')->group(function () {
     Route::post('payouts/{payout}/paypal-retry', [PayoutController::class, 'paypalRetry']);
     Route::post('payouts/{payout}/paypal-refresh', [PayoutController::class, 'paypalRefresh']);
     Route::apiResource('payouts', PayoutController::class);
+    Route::post('vendor-referrals/{vendorReferral}/approve', [VendorReferralController::class, 'approve']);
+    Route::post('vendor-referrals/{vendorReferral}/reject', [VendorReferralController::class, 'reject']);
+    Route::post('vendor-referrals/{vendorReferral}/adjust', [VendorReferralController::class, 'adjust']);
+    Route::apiResource('vendor-referrals', VendorReferralController::class);
     Route::post('coupons/validate', [CouponController::class, 'validateCode']);
     Route::apiResource('coupons', CouponController::class);
     Route::apiResource('reviews', ReviewController::class);

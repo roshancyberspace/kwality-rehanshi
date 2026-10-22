@@ -174,6 +174,7 @@ class PartnerKycController extends Controller
             'bank_name' => ['required', 'string', 'max:255'],
             'onboarding_step' => ['nullable', 'string', 'max:50'],
             'documents' => ['nullable', 'array'],
+            'referral_code' => ['nullable', 'string', 'max:20'],
         ]);
 
         $serviceIds = array_values(array_unique(array_map('intval', $data['service_ids'])));
@@ -234,6 +235,9 @@ class PartnerKycController extends Controller
             throw ValidationException::withMessages($availabilityErrors);
         }
 
+        [$referrer, $referralFlags] = app(\App\Support\VendorReferralManager::class)
+            ->resolveForRegistration($data['referral_code'] ?? null, $data, $request);
+
         $partner = Partner::create([
             'phone' => $data['phone'],
             'name' => $data['name'],
@@ -278,6 +282,10 @@ class PartnerKycController extends Controller
         ]);
 
         $this->syncDevice($partner, $this->devicePayload($request));
+
+        if ($referrer) {
+            app(\App\Support\VendorReferralManager::class)->recordRegistration($partner, $referrer, $referralFlags, $request);
+        }
 
         return response()->json([
             'message' => 'KYC submitted successfully. Vendor login will open after super admin approval.',

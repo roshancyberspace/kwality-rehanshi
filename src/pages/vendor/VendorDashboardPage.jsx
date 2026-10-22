@@ -6,6 +6,7 @@ import { playProminentOrderAlert } from '../../utils/orderAlert'
 import { vendorApi } from '../../services/vendorApi'
 import VendorHelpPanel from '../../components/vendor/VendorHelpPanel'
 import VendorKycBanner from '../../components/vendor/VendorKycBanner'
+import VendorReferralPanel from '../../components/vendor/VendorReferralPanel'
 import useRealtimeRefresh from '../../hooks/useRealtimeRefresh'
 import { getBrandingDisplay, logoFallbackClass, logoImageClass } from '../../utils/branding'
 import { askAppConfirmation, notify } from '../../utils/feedback'
@@ -28,6 +29,7 @@ const statusStyles = {
 const vendorTopNavItems = [
   { icon: 'dashboard', key: 'dashboard', label: 'Dashboard' },
   { icon: 'shield', key: 'kyc', label: 'KYC' },
+  { icon: 'gift', key: 'referrals', label: 'Referral & Bonus' },
   { icon: 'help', key: 'help', label: 'Help' },
 ]
 
@@ -591,6 +593,7 @@ function HeaderIcon({ children }) {
 function VendorNavIcon({ name }) {
   const paths = {
     account: ['M20 21a8 8 0 0 0-16 0', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z'],
+    gift: ['M20 12v10H4V12', 'M2 7h20v5H2z', 'M12 22V7', 'M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7Z', 'M12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7Z'],
     help: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7', 'M12 17h.01'],
     dashboard: ['M3 13h8V3H3v10Z', 'M13 21h8V11h-8v10Z', 'M13 3v6h8V3h-8Z', 'M3 21h8v-6H3v6Z'],
     payments: ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h3'],
@@ -2014,6 +2017,8 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
       {['dashboard', 'requests-active'].includes(activeVendorPage) && <VendorKycBanner kyc={kyc} onOpenKyc={() => setActiveVendorPage('kyc')} />}
 
       {activeVendorPage === 'help' && <VendorHelpPanel />}
+
+      {activeVendorPage === 'referrals' && <VendorReferralPanel onOpenWallet={() => setActiveVendorPage('wallet')} />}
 
       {activeVendorPage === 'dashboard' && <section id="vendor-dashboard" className="mx-auto max-w-7xl px-4 py-6 lg:px-2">
         <div className="grid gap-5 lg:grid-cols-[1fr_360px]">

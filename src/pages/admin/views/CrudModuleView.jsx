@@ -233,10 +233,12 @@ function CrudModuleView({
             <ExportIcon />
             Export
           </ActionButton>
-          <ActionButton onClick={onAdd} size="sm" tone="primary">
-            <PlusIcon />
-            Add New
-          </ActionButton>
+          {!config.readOnly && (
+            <ActionButton onClick={onAdd} size="sm" tone="primary">
+              <PlusIcon />
+              Add New
+            </ActionButton>
+          )}
         </div>
       </div>
 
