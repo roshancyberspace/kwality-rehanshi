@@ -86,6 +86,7 @@ function CrudModuleView({
   const [searchDraft, setSearchDraft] = useState(tableSearch || '')
   const [filterDraft, setFilterDraft] = useState(tableFilters || {})
   const [statusGroup, setStatusGroup] = useState('active')
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const filterFields = getFilterFields(config)
   const hasFilterPanel = Boolean(config.dateRangeFilter || filterFields.length)
   const filterFieldCount = (config.dateRangeFilter ? 2 : 0) + filterFields.length
@@ -153,6 +154,7 @@ function CrudModuleView({
 
   const handleApplyFilters = () => {
     commitSearchNow()
+    setMobileFiltersOpen(false)
     if (onApplyFilters) {
       onApplyFilters(filterDraft)
       return
@@ -185,6 +187,8 @@ function CrudModuleView({
     () => Boolean(searchDraft || tableSearch || Object.values(tableFilters || {}).some(Boolean) || Object.values(filterDraft || {}).some(Boolean)),
     [filterDraft, searchDraft, tableFilters, tableSearch],
   )
+
+  const activeFilterCount = Object.values(tableFilters || {}).filter(Boolean).length
 
   const toolbar = (
     <div className="flex flex-col gap-2 border-b border-slate-100 px-3 py-2.5">
@@ -229,7 +233,21 @@ function CrudModuleView({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <ActionButton onClick={() => exportVisibleRows(activeTab, config.columns || [], visibleRows)} size="sm">
+          {hasFilterPanel ? (
+            <ActionButton
+              aria-expanded={mobileFiltersOpen}
+              className={`sm:hidden ${mobileFiltersOpen ? 'border-[#67B529]! bg-[#EEF9E8]! text-[#2F7D14]!' : ''}`}
+              onClick={() => setMobileFiltersOpen((open) => !open)}
+              size="sm"
+            >
+              <FilterIcon />
+              Filters
+              {activeFilterCount ? (
+                <span className="grid h-4 min-w-4 place-items-center rounded-full bg-[#67B529] px-1 text-[10px] font-black text-white">{activeFilterCount}</span>
+              ) : null}
+            </ActionButton>
+          ) : null}
+          <ActionButton onClick={() => exportVisibleRows(activeTab, config.exportColumns || config.columns || [], visibleRows)} size="sm">
             <ExportIcon />
             Export
           </ActionButton>
@@ -243,7 +261,7 @@ function CrudModuleView({
       </div>
 
       {hasFilterPanel ? (
-        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+        <div className={`rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:block ${mobileFiltersOpen ? 'block' : 'hidden'}`}>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {config.dateRangeFilter ? (
               <>

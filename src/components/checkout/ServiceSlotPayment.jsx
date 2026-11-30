@@ -1,5 +1,5 @@
 const PaymentIcon = ({ name, className = 'h-7 w-7' }) => (
-  <img alt="" aria-hidden="true" className={`${className} object-contain`} draggable="false" loading="lazy" src={`/payment-icons/${name}`} />
+  <img decoding="async" alt="" aria-hidden="true" className={`${className} object-contain`} draggable="false" loading="lazy" src={`/payment-icons/${name}`} />
 )
 
 const CashIcon = () => <PaymentIcon name="dollar_banknote.png" />
@@ -51,6 +51,19 @@ const getPaymentMethodMeta = (key, label, walletBalance = 0) => {
   }
 
   if (k.includes('wallet') || l.includes('wallet')) {
+    if (walletBalance == null) {
+      return {
+        labelOverride: label || 'Wallet',
+        subtitle: 'Pay seamlessly using wallet credit',
+        badge: (
+          <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+            <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-slate-300 border-t-slate-500" />
+            Balance loading…
+          </span>
+        ),
+        icon: <WalletIcon />,
+      }
+    }
     const balanceValue = Number(walletBalance || 0)
     const balanceText = balanceValue.toLocaleString('en-IN', { maximumFractionDigits: 1 })
     return {
@@ -103,10 +116,11 @@ function ServiceSlotPayment({
     : fallbackPaymentMethods.map(([key, label]) => ({ enabled: true, key, label })))
     .filter((method) => method.enabled)
 
-  const hasEnoughWalletBalance = Number(walletBalance || 0) >= Number(payableAmount || 0)
+  // While the balance is loading (null) no "insufficient" warning is shown.
+  const hasEnoughWalletBalance = walletBalance == null || Number(walletBalance || 0) >= Number(payableAmount || 0)
 
   return (
-    <div className="overflow-hidden rounded-xl border border-neutral-200/90 bg-white shadow-xs divide-y divide-neutral-100">
+    <div className="overflow-hidden rounded-xl border border-neutral-200/90 bg-white shadow-xs divide-y divide-neutral-100 lg:rounded-lg">
       {paymentMethods.map((method) => {
         const meta = getPaymentMethodMeta(method.key, method.label, walletBalance)
         const isCodDisabled = hasNextDaySlot && (method.key === 'cod' || method.key.includes('cash'))

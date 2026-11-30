@@ -234,7 +234,7 @@ function ContactPage({
 
               {/* Right Support Agent Image Emerging From Bottom Right */}
               <div className="absolute right-1 sm:right-3 -bottom-1 z-10 w-32 sm:w-36 md:w-40 h-[145px] sm:h-[155px] pointer-events-none flex items-end justify-end">
-                <img
+                <img fetchPriority="high" decoding="async"
                   src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80"
                   alt="Support Representative"
                   className="h-full w-auto object-cover object-top drop-shadow-sm"

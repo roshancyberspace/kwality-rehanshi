@@ -3,6 +3,7 @@ function FloatingCart({ activePath = '', cartCount = 0, onOpenCart }) {
     '/cart',
     '/checkout',
     '/place-booking',
+    '/booking-confirmation',
     '/admin',
     '/vendor',
     '/staff-login',
@@ -43,7 +44,7 @@ function FloatingCart({ activePath = '', cartCount = 0, onOpenCart }) {
           <circle cx="18" cy="20" r="1.5" />
           <path d="M3 4h2l2.2 10.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 1.9-1.4L21 7H6" />
         </svg>
-        <span className="absolute -right-1.5 -top-1.5 flex h-6 min-w-[24px] items-center justify-center rounded-full bg-[#67B529] px-1.5 text-xs font-black leading-none text-white shadow-md ring-2 ring-white transition-transform duration-300 group-hover:scale-110">
+        <span className="absolute -right-1.5 -top-1.5 flex h-6 min-w-[24px] items-center justify-center rounded-full bg-[#3F7D17] px-1.5 text-xs font-black leading-none text-white shadow-md ring-2 ring-white transition-transform duration-300 group-hover:scale-110">
           {cartCount > 99 ? '99+' : cartCount}
         </span>
       </button>

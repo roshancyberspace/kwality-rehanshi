@@ -30,12 +30,13 @@ export const adminNavItems = [
   ['Testimonials', 'quote'],
   ['Notifications', 'bell'],
   ['Support Tickets', 'headset'],
+  ['AI Chatbot', 'bot'],
+  ['Settings', 'gear'],
   ['Locations', 'pin'],
-  ['Pages', 'document'],
   ['Invoice Setting', 'receipt'],
+  ['Pages', 'document'],
   ['Admin Users', 'shield'],
   ['Roles', 'lock'],
-  ['Settings', 'gear'],
   ['Login Logs', 'clock'],
 ]
 
@@ -103,18 +104,24 @@ export const adminNavSections = [
     title: 'Support',
     items: [
       ['Support Tickets', 'headset'],
+      ['AI Chatbot', 'bot'],
       ['Testimonials', 'quote'],
     ],
   },
   {
     title: 'System Settings',
     items: [
+      ['Settings', 'gear'],
       ['Locations', 'pin'],
-      ['Pages', 'document'],
       ['Invoice Setting', 'receipt'],
+      ['Pages', 'document'],
+    ],
+  },
+  {
+    title: 'Access & Security',
+    items: [
       ['Admin Users', 'shield'],
       ['Roles', 'lock'],
-      ['Settings', 'gear'],
       ['Login Logs', 'clock'],
     ],
   },

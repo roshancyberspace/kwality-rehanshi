@@ -8,10 +8,12 @@ class SubService extends Model
 {
     protected $fillable = [
         'service_id',
+        'parent_id',
         'name',
         'slug',
         'icon',
         'description',
+        'section',
         'sort_order',
         'status',
         'metadata',

@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import PasswordInput from '../../../components/common/PasswordInput'
+import PackageBuilderField from './PackageBuilderField'
+import GalleryField from './GalleryField'
 
 const CUSTOM_SELECT_VALUE = '__custom__'
 
@@ -320,7 +323,8 @@ function MediaUploadField({ commonClass, field, onChange, value }) {
   const [uploadMode, setUploadMode] = useState(() => (typeof value === 'string' && value.startsWith('http') ? 'url' : 'file'))
 
   return (
-    <div className="block col-span-full">
+    // inline: sit in a normal grid cell (e.g. two uploads side by side) instead of taking the whole row.
+    <div className={`block min-w-0 ${field.inline ? '' : 'col-span-full'}`}>
       <div className="flex items-center justify-between">
         <span className="text-sm font-bold text-slate-700">{field.label}</span>
         {!hasValue || isChanging ? (
@@ -444,20 +448,37 @@ function FieldControl({ field, value, onChange }) {
   const safeValue = value ?? ''
   const commonClass = 'mt-1 w-full rounded-lg border border-slate-400 bg-white px-3 py-1.5 text-sm font-semibold outline-none focus:border-[#67B529] focus:ring-2 focus:ring-[#67B529]/20 read-only:cursor-not-allowed read-only:border-slate-300 read-only:bg-slate-100 read-only:text-slate-600 read-only:focus:border-slate-300 read-only:focus:ring-0'
 
+  if (field.type === 'gallery') {
+    return <GalleryField field={field} onChange={onChange} value={value} />
+  }
+
+  if (field.type === 'packageBuilder') {
+    return <PackageBuilderField field={field} onChange={onChange} value={value} />
+  }
+
   if (field.type === 'checkbox') {
     const isChecked = Boolean(value === true || value === 1 || value === '1' || value === 'true')
     return (
-      <div className="flex flex-col justify-start">
-        <label className="flex items-center gap-2.5 cursor-pointer select-none mt-3.5 sm:mt-5">
+      <div className={field.fullWidth ? 'col-span-full' : 'md:pt-6'}>
+        <label className="inline-flex cursor-pointer select-none items-start gap-3">
           <input
             type="checkbox"
             checked={isChecked}
             onChange={(event) => onChange(field.name, event.target.checked ? 1 : 0)}
-            className="h-4.5 w-4.5 rounded border-slate-400 text-[#4E9B1F] focus:ring-[#4E9B1F] cursor-pointer"
+            className="peer sr-only"
           />
-          <span className="text-sm font-bold text-slate-700">{field.label}</span>
+          {/* Toggle switch */}
+          <span
+            aria-hidden="true"
+            className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 rounded-full transition peer-focus-visible:ring-2 peer-focus-visible:ring-[#67B529]/40 ${isChecked ? 'bg-[#67B529]' : 'bg-slate-300'}`}
+          >
+            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${isChecked ? 'left-4.5' : 'left-0.5'}`} />
+          </span>
+          <span>
+            <span className="block text-sm font-bold text-slate-700">{field.label}</span>
+            {field.hint ? <span className="block text-xs font-semibold text-slate-500">{field.hint}</span> : null}
+          </span>
         </label>
-        {field.hint ? <span className="mt-0.5 block text-xs font-semibold text-slate-500">{field.hint}</span> : null}
       </div>
     )
   }
@@ -541,8 +562,27 @@ function FieldControl({ field, value, onChange }) {
     )
   }
 
+  if (field.type === 'password') {
+    return (
+      <label className="block">
+        <span className="text-sm font-bold text-slate-700">{field.label}</span>
+        <PasswordInput
+          autoComplete="new-password"
+          className={commonClass.replace('mt-1 ', '')}
+          onChange={(event) => onChange(field.name, event.target.value)}
+          placeholder={field.placeholder || field.label}
+          readOnly={field.readOnly}
+          required={field.required}
+          value={safeValue}
+          wrapperClassName="mt-1"
+        />
+        {field.hint ? <span className="mt-1 block text-xs font-semibold text-slate-500">{field.hint}</span> : null}
+      </label>
+    )
+  }
+
   return (
-    <label className="block">
+    <label className={`block ${field.fullWidth ? 'col-span-full' : ''}`}>
       <span className="text-sm font-bold text-slate-700">{field.label}</span>
       <input
         className={commonClass}
@@ -560,6 +600,7 @@ function FieldControl({ field, value, onChange }) {
 }
 
 function MultiSelectField({ commonClass, field, onChange, value }) {
+  const compact = Boolean(field.compact)
   const [query, setQuery] = useState('')
   const selectedValues = (Array.isArray(value) ? value : String(value || '').split(','))
     .map((item) => String(item).trim())
@@ -601,27 +642,31 @@ function MultiSelectField({ commonClass, field, onChange, value }) {
   return (
     <div className="block col-span-full">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-bold text-slate-700">{field.label}</span>
-        <span className="text-xs font-bold text-slate-500">{selectedValues.length} selected · IDs only</span>
+        {field.hideLabel ? (
+          <span className="text-xs font-semibold text-slate-500">{field.hint}</span>
+        ) : (
+          <span className="text-sm font-bold text-slate-700">{field.label}</span>
+        )}
+        <span className="text-xs font-bold text-slate-500">{selectedValues.length} selected{compact ? '' : ' · IDs only'}</span>
       </div>
-      {field.hint ? <p className="mt-1 text-xs font-semibold text-slate-500">{field.hint}</p> : null}
+      {field.hint && !field.hideLabel ? <p className="mt-1 text-xs font-semibold text-slate-500">{field.hint}</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">
         <input
-          className={`${commonClass} !mt-0 min-w-[220px] flex-1`}
+          className={`${commonClass} !mt-0 min-w-[220px] flex-1 ${compact ? '!py-1 !text-xs' : ''}`}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={`Search ${String(field.label || '').toLowerCase()}...`}
           type="text"
           value={query}
         />
         <button
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-700 hover:border-[#67B529] hover:text-[#67B529]"
+          className={`rounded-lg border border-slate-300 bg-white px-3 ${compact ? 'py-1' : 'py-2'} text-xs font-black text-slate-700 hover:border-[#67B529] hover:text-[#67B529]`}
           onClick={selectFiltered}
           type="button"
         >
           Select visible
         </button>
         <button
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-700 hover:border-rose-400 hover:text-rose-600"
+          className={`rounded-lg border border-slate-300 bg-white px-3 ${compact ? 'py-1' : 'py-2'} text-xs font-black text-slate-700 hover:border-rose-400 hover:text-rose-600`}
           onClick={clearSelected}
           type="button"
         >
@@ -647,7 +692,7 @@ function MultiSelectField({ commonClass, field, onChange, value }) {
         )}
       </div>
 
-      {selectedValues.length > 0 && (
+      {selectedValues.length > 0 && !compact && (
         <p className="mt-2 text-[11px] font-bold text-slate-500">
           Stored IDs: [{selectedValues.join(', ')}]
         </p>
@@ -658,22 +703,26 @@ function MultiSelectField({ commonClass, field, onChange, value }) {
           const isSelected = selectedValues.includes(option.value)
           return (
             <button
-              className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-bold transition ${
+              className={`flex w-full items-center gap-3 rounded-md px-3 ${compact ? 'py-1.5 text-xs' : 'py-2 text-sm'} text-left font-bold transition ${
                 isSelected
-                  ? 'bg-[#EEF9E8] text-[#67B529] ring-1 ring-[#67B529]/25'
-                  : 'bg-white text-slate-700 hover:bg-white'
+                  ? 'bg-[#EEF9E8] text-[#3F7F18] ring-1 ring-[#67B529]/25'
+                  : 'bg-white text-slate-700 ring-1 ring-transparent hover:ring-slate-200'
               }`}
               key={option.value}
               onClick={() => toggleValue(option.value)}
               type="button"
             >
-              <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${isSelected ? 'border-[#67B529] bg-[#67B529] text-white' : 'border-slate-300 bg-white text-transparent'}`}>
-                ✓
+              <span className={`grid h-4.5 w-4.5 shrink-0 place-items-center rounded-[5px] border-[1.5px] transition ${isSelected ? 'border-[#67B529] bg-[#67B529] text-white' : 'border-slate-300 bg-white text-transparent'}`}>
+                <svg aria-hidden="true" className="h-3 w-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3.5" viewBox="0 0 24 24">
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
               </span>
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              <span className="shrink-0 text-[10px] font-black uppercase tracking-wide text-slate-400">
-                ID {option.value}
-              </span>
+              {compact ? null : (
+                <span className="shrink-0 text-[10px] font-black uppercase tracking-wide text-slate-400">
+                  ID {option.value}
+                </span>
+              )}
             </button>
           )
         }) : (

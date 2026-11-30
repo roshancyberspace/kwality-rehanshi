@@ -1,3 +1,5 @@
+import { QRCodeSVG } from 'qrcode.react'
+
 const formatDate = (value) => {
   if (!value) return 'Not set'
   const date = new Date(value)
@@ -76,8 +78,12 @@ export function MembershipCertificate({ membership, partner, publicUrl }) {
             <p className="text-[11px] font-black uppercase text-slate-400">Verification</p>
             <p className="mt-2 break-all text-xs font-bold text-slate-600">{publicUrl || 'Publish to create public view'}</p>
           </div>
-          <div className="mt-6 grid aspect-square place-items-center rounded-md border border-slate-300 bg-white text-center">
-            <span className="text-xs font-black uppercase leading-5 text-slate-500">Public<br />Verify<br />QR</span>
+          <div className="mt-6 grid aspect-square place-items-center rounded-md border border-slate-300 bg-white p-2 text-center">
+            {publicUrl ? (
+              <QRCodeSVG className="h-full w-full" level="M" title="Scan to verify vendor" value={publicUrl} />
+            ) : (
+              <span className="text-xs font-black uppercase leading-5 text-slate-500">Public<br />Verify<br />QR</span>
+            )}
           </div>
           <p className={`mt-4 text-xs font-black ${membership.published ? 'text-[#67B529]' : 'text-amber-700'}`}>
             {membership.published ? 'Published' : 'Draft'}

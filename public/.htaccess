@@ -1,10 +1,61 @@
-<IfModule mod_rewrite.c>
-  Options -MultiViews
-  RewriteEngine On
+# KwalityCare frontend (React SPA) - Hostinger / Apache / LiteSpeed
+# Only standard directives are used so this works on both Apache and LiteSpeed.
+Options -MultiViews -Indexes
+DirectoryIndex index.html
 
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Laravel backend lives in /backend and has its own .htaccess - never touch it.
+  RewriteRule ^backend(/|$) - [L]
+
+  # Drop trailing slashes on app routes (/services/ -> /services) so each page has a single URL.
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^(.+)/$ /$1 [R=301,L]
+
+  # Real files (assets, images, sitemap.xml, robots.txt) are served as-is.
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
+  # Pre-rendered SEO snapshot for this route, e.g. /services/ac-service -> /_seo/services/ac-service.html
+  # Only crawlers and link-preview bots get it. People always get the current index.html, so a snapshot left over
+  # from an older deploy (pointing at /assets files that no longer exist) can never leave a visitor on a blank page.
+  RewriteCond %{HTTP_USER_AGENT} (googlebot|adsbot|mediapartners|google-inspectiontool|bingbot|msnbot|slurp|duckduckbot|baiduspider|yandex|applebot|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot|pinterest|redditbot|embedly|skypeuripreview|ia_archiver) [NC]
+  RewriteCond %{DOCUMENT_ROOT}/_seo/$1.html -f
+  RewriteRule ^(.+)$ _seo/$1.html [L]
+
+  # Everything else is handled by the React router.
   RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  # HTML is always revalidated so a new deploy shows up immediately.
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Build files in /assets have a content hash in their name, so they can be cached for a year.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresDefault "access plus 1 hour"
+  ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType text/javascript "access plus 1 year"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType image/webp "access plus 1 year"
+  ExpiresByType image/png "access plus 1 month"
+  ExpiresByType image/jpeg "access plus 1 month"
+  ExpiresByType image/svg+xml "access plus 1 month"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType application/xml "access plus 1 day"
+  ExpiresByType text/plain "access plus 1 day"
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml application/xml application/javascript text/javascript application/json image/svg+xml
 </IfModule>

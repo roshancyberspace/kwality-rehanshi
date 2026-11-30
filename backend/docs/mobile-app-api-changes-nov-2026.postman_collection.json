@@ -1,0 +1,396 @@
+{
+ "info": {
+  "_postman_id": "a01b659b-1f2a-4e84-a3d4-04b89f155237",
+  "name": "KwalityCare Mobile Apps - API Changes (30 Nov 2026)",
+  "description": "ALL new / changed APIs for the Customer app and Vendor app from the 30 Nov 2026 update. Every change is ADDITIVE: no existing field was removed, renamed or changed type, so current app builds keep working without any update. See rehanshi-mobile-api.postman_collection.json for the full API list.\n\nVariables: base_url (e.g. https://<api-domain>/api/v1), customer_token, booking_id, service_package_id, partner_token, vendor_job_id. Bearer endpoints need Authorization: Bearer <token>. Responses are the live Laravel JSON (no extra wrapper). In example bodies, \"...\": \"...\" marks existing fields left out for brevity.\n\nSUMMARY\nCustomer app:\n - NEW \"Make your own package\": packages carry a builder config (sections -> items -> optional types). Cart items may send builder picks; checkout, booking and Razorpay price them on the server.\n - NEW package gallery: packages carry gallery (list of image URLs) for the slider at the top of the package details screen. Empty/null = show package.image.\n - Booking detail (GET /bookings/{id}) and My Bookings (GET /customers/me/bookings): NEW partner_photo + partner_photo_url (assigned professional photo, active bookings only).\n - Booked items of a \"Make your own package\" carry builder_picks (each pick with the price paid) next to the existing builder_lines.\nVendor app:\n - Job items of a \"Make your own package\" booking carry builder_lines / builder_picks: show them so the professional knows exactly which services were booked.\n\nNO CHANGE NEEDED for older builds: items sent without builder are charged package.price (the default build), and all new fields can be ignored.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "item": [
+  {
+   "name": "Customer App",
+   "item": [
+    {
+     "name": "1. Make your own package - package data (new fields)",
+     "description": "NEW on every service package: builder (object or null) and gallery (array of URLs or null). Present in GET /frontend-content (service_packages[] and services[].packages[]), GET /services, GET /service-packages and GET /service-packages/{id}. Nothing else in these responses changed.\n\nHOW TO SHOW \"MAKE YOUR OWN PACKAGE\" (package.builder):\n- builder is null (or enabled=false) for normal packages: show them exactly as today.\n- When builder.enabled is true, show an \"Edit your package\" button on the card. The card price (package.price) is already the price of the default build.\n- Popup heading: builder.title, or \"Build your own package\" when it is empty.\n- sections[]: show section.title. max_select 0 = customer may tick any number of items; N = at most N items in that section (1 = pick one).\n- items[]: tick-box rows. selected=true means ticked by default.\n- If an item has variants[] (types), the customer picks exactly one type for it; picker heading = section.picker_title (or \"Choose the type of <section title>\"). Default type = default_variant (else the first variant). With variants, use the VARIANT price; item.price is then 0 and must be ignored.\n- Price shown in the popup = sum of picked prices, then minus builder.discount_percent, rounded to the rupee: round(sum * (100 - discount_percent) / 100). Show the sum as the struck-out price when a discount applies.\n- The server re-prices every build, so the app total must use the same maths or checkout returns 422.",
+     "item": [
+      {
+       "name": "Service Package Detail (builder + gallery)",
+       "request": {
+        "method": "GET",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         }
+        ],
+        "url": "{{base_url}}/service-packages/{{service_package_id}}",
+        "description": "NEW fields: builder, gallery. builder is null for normal packages. gallery is null or [] when no gallery images were added (then show package.image at the top of the details screen)."
+       },
+       "response": [
+        {
+         "name": "200 OK - \"Make your own package\"",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"id\": 521,\n  \"service_id\": 1,\n  \"sub_service_id\": 1,\n  \"category_key\": \"waxing\",\n  \"name\": \"Spatula Waxing – Full Arms & Legs + Underarms\",\n  \"price\": \"1042.00\",\n  \"original_price\": \"1097.00\",\n  \"...\": \"all existing package fields unchanged\",\n  \"gallery\": [\n    \"https://<api-domain>/uploads/media/gallery-1.jpg\",\n    \"https://<api-domain>/uploads/media/gallery-2.jpg\"\n  ],\n  \"builder\": {\n    \"enabled\": true,\n    \"title\": \"\",\n    \"discount_percent\": 5,\n    \"sections\": [\n      {\n        \"id\": \"sp-body\",\n        \"title\": \"Body waxing\",\n        \"picker_title\": \"Choose the wax type\",\n        \"max_select\": 0,\n        \"items\": [\n          {\n            \"id\": \"sp-arms\",\n            \"name\": \"Full arms\",\n            \"price\": 0,\n            \"selected\": true,\n            \"default_variant\": \"sp-arms-normal\",\n            \"variants\": [\n              {\n                \"id\": \"sp-arms-normal\",\n                \"name\": \"Normal spatula wax\",\n                \"price\": 399\n              },\n              {\n                \"id\": \"sp-arms-rica\",\n                \"name\": \"RICA spatula wax\",\n                \"price\": 499\n              }\n            ]\n          },\n          {\n            \"id\": \"sp-legs\",\n            \"name\": \"Full legs\",\n            \"price\": 0,\n            \"selected\": true,\n            \"default_variant\": \"sp-legs-normal\",\n            \"variants\": [\n              {\n                \"id\": \"sp-legs-normal\",\n                \"name\": \"Normal spatula wax\",\n                \"price\": 549\n              },\n              {\n                \"id\": \"sp-legs-rica\",\n                \"name\": \"RICA spatula wax\",\n                \"price\": 699\n              }\n            ]\n          }\n        ]\n      },\n      {\n        \"id\": \"sp-thread\",\n        \"title\": \"Threading\",\n        \"picker_title\": \"\",\n        \"max_select\": 0,\n        \"items\": [\n          {\n            \"id\": \"sp-brows\",\n            \"name\": \"Eyebrows\",\n            \"price\": 99,\n            \"selected\": false,\n            \"default_variant\": null,\n            \"variants\": []\n          },\n          {\n            \"id\": \"sp-th-lip\",\n            \"name\": \"Upper lip\",\n            \"price\": 69,\n            \"selected\": false,\n            \"default_variant\": null,\n            \"variants\": []\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        {
+         "name": "200 OK - normal package (unchanged)",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"id\": 9,\n  \"name\": \"VLCC Fruit Facial\",\n  \"price\": \"999.00\",\n  \"...\": \"all existing package fields unchanged\",\n  \"gallery\": null,\n  \"builder\": null\n}"
+        }
+       ]
+      },
+      {
+       "name": "Frontend Content (packages carry builder + gallery)",
+       "request": {
+        "method": "GET",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         }
+        ],
+        "url": "{{base_url}}/frontend-content",
+        "description": "Same response as before. Each item in service_packages[] (and services[].packages[] when not lite) now also has builder and gallery, as in Service Package Detail."
+       },
+       "response": []
+      }
+     ]
+    },
+    {
+     "name": "2. Make your own package - checkout & booking (optional builder on items)",
+     "description": "Checkout, booking and Razorpay accept an optional builder on each cart item. Responses keep their existing fields; items gain builder_lines (one text line per section) and builder_picks (one row per pick with its price).\n\nSENDING A BUILD:\nAdd an optional builder array to the cart item: \"builder\": [{ \"item\": \"<item id>\", \"variant\": \"<variant id or null>\" }, ...].\n- Leave builder out (older app builds) and the server uses the default build, whose price equals package.price, so existing apps keep working unchanged.\n- Unknown items are ignored; a missing or unknown variant falls back to the default type; max_select is enforced. An empty or fully invalid builder = default build.\n- Each different build of the same package is ONE cart line on the website (editing replaces the line).",
+     "item": [
+      {
+       "name": "Calculate Checkout - with a build",
+       "request": {
+        "method": "POST",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         }
+        ],
+        "url": "{{base_url}}/checkout/calculate",
+        "description": "items[].builder is optional. Response items[] gain builder_lines and builder_picks (only for \"Make your own package\" items). Top-level fields unchanged.",
+        "body": {
+         "mode": "raw",
+         "raw": "{\n  \"items\": [\n    {\n      \"id\": 521,\n      \"quantity\": 1,\n      \"builder\": [\n        {\n          \"item\": \"sp-legs\",\n          \"variant\": \"sp-legs-rica\"\n        },\n        {\n          \"item\": \"sp-brows\",\n          \"variant\": null\n        }\n      ]\n    }\n  ],\n  \"coupon_code\": null\n}",
+         "options": {
+          "raw": {
+           "language": "json"
+          }
+         }
+        }
+       },
+       "response": [
+        {
+         "name": "200 OK - custom build (RICA full legs + eyebrows, 5% package discount)",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"subtotal\": 758,\n  \"service_fee\": 0,\n  \"service_fee_label\": \"Tax & Fees\",\n  \"tax\": 0,\n  \"discount\": 0,\n  \"coupon\": null,\n  \"wallet_applied\": 0,\n  \"total\": 758,\n  \"items\": [\n    {\n      \"id\": 521,\n      \"name\": \"Spatula Waxing – Full Arms & Legs + Underarms\",\n      \"price\": 758,\n      \"quantity\": 1,\n      \"total\": 758,\n      \"builder_lines\": [\n        \"Body waxing: Full legs - RICA spatula wax\",\n        \"Threading: Eyebrows\"\n      ],\n      \"builder_picks\": [\n        {\n          \"section\": \"Body waxing\",\n          \"name\": \"Full legs\",\n          \"variant\": \"RICA spatula wax\",\n          \"price\": 699\n        },\n        {\n          \"section\": \"Threading\",\n          \"name\": \"Eyebrows\",\n          \"variant\": null,\n          \"price\": 99\n        }\n      ]\n    }\n  ]\n}"
+        },
+        {
+         "name": "200 OK - no builder sent (older app): default build = package price",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"subtotal\": 1042,\n  \"service_fee\": 0,\n  \"service_fee_label\": \"Tax & Fees\",\n  \"tax\": 0,\n  \"discount\": 0,\n  \"coupon\": null,\n  \"wallet_applied\": 0,\n  \"total\": 1042,\n  \"items\": [\n    {\n      \"id\": 521,\n      \"name\": \"Spatula Waxing – Full Arms & Legs + Underarms\",\n      \"price\": 1042,\n      \"quantity\": 1,\n      \"total\": 1042,\n      \"builder_lines\": [\n        \"Body waxing: Full arms - Normal spatula wax, Full legs - Normal spatula wax, Underarms - Normal spatula wax\"\n      ],\n      \"builder_picks\": [\n        {\n          \"section\": \"Body waxing\",\n          \"name\": \"Full arms\",\n          \"variant\": \"Normal spatula wax\",\n          \"price\": 399\n        },\n        {\n          \"section\": \"Body waxing\",\n          \"name\": \"Full legs\",\n          \"variant\": \"Normal spatula wax\",\n          \"price\": 549\n        },\n        {\n          \"section\": \"Body waxing\",\n          \"name\": \"Underarms\",\n          \"variant\": \"Normal spatula wax\",\n          \"price\": 149\n        }\n      ]\n    }\n  ]\n}"
+        }
+       ]
+      },
+      {
+       "name": "Create Booking - with a build",
+       "request": {
+        "method": "POST",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         },
+         {
+          "key": "Authorization",
+          "value": "Bearer {{customer_token}}"
+         }
+        ],
+        "url": "{{base_url}}/bookings",
+        "description": "Same request as before; only metadata.items[].builder is new (optional). amount must match the server price of the build (see Calculate Checkout) or the API returns 422 \"Checkout amount does not match the cart value\". The saved booking items carry builder, builder_lines, builder_picks, builder_summary and original_price (price before the package discount).",
+        "body": {
+         "mode": "raw",
+         "raw": "{\n  \"customer_name\": \"Demo Customer\",\n  \"customer_phone\": \"9876543210\",\n  \"service_name\": \"Spatula Waxing – Full Arms & Legs + Underarms\",\n  \"scheduled_at\": \"2026-12-05 11:00:00\",\n  \"address\": \"Lucknow, Uttar Pradesh\",\n  \"payment_method\": \"COD\",\n  \"amount\": 758,\n  \"tip_amount\": 0,\n  \"metadata\": {\n    \"customer_id\": {{customer_id}},\n    \"items\": [\n      {\n        \"id\": 521,\n        \"quantity\": 1,\n        \"builder\": [\n          { \"item\": \"sp-legs\", \"variant\": \"sp-legs-rica\" },\n          { \"item\": \"sp-brows\", \"variant\": null }\n        ]\n      }\n    ],\n    \"source\": \"customer_mobile_app\"\n  }\n}",
+         "options": {
+          "raw": {
+           "language": "json"
+          }
+         }
+        }
+       },
+       "response": [
+        {
+         "name": "201 Created (only the item fields are new)",
+         "status": "Created",
+         "code": 201,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"id\": 48,\n  \"booking_no\": \"HC-261205-0048\",\n  \"status\": \"Pending Approval\",\n  \"amount\": 758,\n  \"...\": \"all existing booking fields unchanged\",\n  \"metadata\": {\n    \"...\": \"existing metadata unchanged\",\n    \"items\": [\n      {\n        \"id\": 521,\n        \"service_package_id\": 521,\n        \"name\": \"Spatula Waxing – Full Arms & Legs + Underarms\",\n        \"price\": 758,\n        \"quantity\": 1,\n        \"lineTotal\": 758,\n        \"service_id\": 1,\n        \"image\": \"https://<api-domain>/service-packages-images/xyz.jpg\",\n        \"builder\": [\n          {\n            \"item\": \"sp-legs\",\n            \"variant\": \"sp-legs-rica\"\n          },\n          {\n            \"item\": \"sp-brows\",\n            \"variant\": null\n          }\n        ],\n        \"builder_lines\": [\n          \"Body waxing: Full legs - RICA spatula wax\",\n          \"Threading: Eyebrows\"\n        ],\n        \"builder_picks\": [\n          {\n            \"section\": \"Body waxing\",\n            \"name\": \"Full legs\",\n            \"variant\": \"RICA spatula wax\",\n            \"price\": 699\n          },\n          {\n            \"section\": \"Threading\",\n            \"name\": \"Eyebrows\",\n            \"variant\": null,\n            \"price\": 99\n          }\n        ],\n        \"builder_summary\": \"Body waxing: Full legs - RICA spatula wax | Threading: Eyebrows\",\n        \"original_price\": 798\n      }\n    ]\n  },\n  \"partner_photo\": null,\n  \"partner_photo_url\": null\n}"
+        }
+       ]
+      },
+      {
+       "name": "Razorpay Order - with a build",
+       "request": {
+        "method": "POST",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         },
+         {
+          "key": "Authorization",
+          "value": "Bearer {{customer_token}}"
+         }
+        ],
+        "url": "{{base_url}}/payments/razorpay/order",
+        "description": "Same request/response as before. metadata.items[].builder is accepted exactly as in Create Booking, and the amount is checked against the build price.",
+        "body": {
+         "mode": "raw",
+         "raw": "{\n  \"...\": \"same checkout body as Create Booking (with metadata.items[].builder)\",\n  \"payment_method\": \"razorpay\"\n}",
+         "options": {
+          "raw": {
+           "language": "json"
+          }
+         }
+        }
+       },
+       "response": []
+      }
+     ]
+    },
+    {
+     "name": "3. Booking detail & My Bookings - professional photo + picks (new fields)",
+     "description": "NEW top-level fields on GET /bookings/{id} and on every row of GET /customers/me/bookings:\n - partner_photo: stored path of the assigned professional photo, same format as partners profile_picture (e.g. \"profile-pictures/abc.jpg\" or \"documents/abc.jpg\").\n - partner_photo_url: full URL of the same photo, ready to load.\nBoth are null when no professional is assigned, when the professional has no photo, or when the booking is Completed / Cancelled / Rejected (same rule as partner_phone). If the image fails to load, fall back to the current person icon.\n\nmetadata.items[] of a \"Make your own package\" booking also carry builder_picks: [{ section, name, variant, price }] (price paid per pick; package discount = sum of picks minus item price). Older bookings get builder_picks filled in by the server on GET /bookings/{id}. builder_lines / builder_summary are unchanged.",
+     "item": [
+      {
+       "name": "Booking Detail (partner photo + builder picks)",
+       "request": {
+        "method": "GET",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         },
+         {
+          "key": "Authorization",
+          "value": "Bearer {{customer_token}}"
+         }
+        ],
+        "url": "{{base_url}}/bookings/{{booking_id}}",
+        "description": "NEW: partner_photo, partner_photo_url (top level); metadata.items[].builder_picks for \"Make your own package\" items. Everything else unchanged."
+       },
+       "response": [
+        {
+         "name": "200 OK - active booking with a professional",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"id\": 47,\n  \"booking_no\": \"HC-261130-0047\",\n  \"status\": \"Professional Assigned\",\n  \"partner_id\": 12,\n  \"professional_name\": \"Demo Professional\",\n  \"...\": \"all existing booking fields unchanged\",\n  \"metadata\": {\n    \"...\": \"existing metadata unchanged\",\n    \"items\": [\n      {\n        \"id\": 1085,\n        \"service_package_id\": 1085,\n        \"name\": \"LED Repairing\",\n        \"price\": 1325,\n        \"quantity\": 1,\n        \"lineTotal\": 1325,\n        \"service_id\": 1,\n        \"image\": \"https://<api-domain>/service-packages-images/xyz.jpg\",\n        \"builder\": [\n          {\n            \"item\": \"sp-legs\",\n            \"variant\": \"sp-legs-rica\"\n          },\n          {\n            \"item\": \"sp-brows\",\n            \"variant\": null\n          }\n        ],\n        \"builder_lines\": [\n          \"Body waxing: Full legs - RICA spatula wax\",\n          \"Threading: Eyebrows\"\n        ],\n        \"builder_picks\": [\n          {\n            \"section\": \"LED Lights\",\n            \"name\": \"Inspection & diagnosis\",\n            \"variant\": null,\n            \"price\": 149\n          },\n          {\n            \"section\": \"LED Lights\",\n            \"name\": \"LED driver replacement\",\n            \"variant\": \"Panel / ceiling light\",\n            \"price\": 299\n          },\n          {\n            \"section\": \"Wiring & Switches\",\n            \"name\": \"Switch replacement\",\n            \"variant\": null,\n            \"price\": 99\n          }\n        ],\n        \"builder_summary\": \"Body waxing: Full legs - RICA spatula wax | Threading: Eyebrows\",\n        \"original_price\": 1472\n      }\n    ]\n  },\n  \"partner_photo\": \"documents/partner-photo-abc123.jpg\",\n  \"partner_photo_url\": \"https://<api-domain>/documents/partner-photo-abc123.jpg\"\n}"
+        },
+        {
+         "name": "200 OK - completed booking (photo hidden)",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"id\": 17,\n  \"status\": \"Completed\",\n  \"...\": \"all existing booking fields unchanged\",\n  \"partner_photo\": null,\n  \"partner_photo_url\": null\n}"
+        }
+       ]
+      },
+      {
+       "name": "My Bookings (partner photo)",
+       "request": {
+        "method": "GET",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         },
+         {
+          "key": "Authorization",
+          "value": "Bearer {{customer_token}}"
+         }
+        ],
+        "url": "{{base_url}}/customers/me/bookings",
+        "description": "NEW on every row: partner_photo, partner_photo_url (next to the existing partner_phone, same visibility rule)."
+       },
+       "response": [
+        {
+         "name": "200 OK",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"data\": [\n    {\n      \"id\": 47,\n      \"booking_no\": \"HC-261130-0047\",\n      \"status\": \"Professional Assigned\",\n      \"...\": \"all existing booking fields unchanged\",\n      \"partner_phone\": \"98XXXXXX10\",\n      \"partner_photo\": \"documents/partner-photo-abc123.jpg\",\n      \"partner_photo_url\": \"https://<api-domain>/documents/partner-photo-abc123.jpg\"\n    }\n  ]\n}"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Vendor App",
+   "item": [
+    {
+     "name": "1. Vendor Jobs - \"Make your own package\" items (new fields)",
+     "description": "Job metadata.items[] for a \"Make your own package\" booking carry what the customer picked. Show them under the package name so the professional knows which services to do:\n - builder_lines: one line per section, e.g. \"Body waxing: Full legs - RICA spatula wax\" (already used by the website).\n - builder_picks: [{ section, name, variant, price }] one row per pick (NEW).\nFor normal packages these fields are absent. Nothing else in the job response changed.",
+     "item": [
+      {
+       "name": "Vendor Job Detail (builder picks)",
+       "request": {
+        "method": "GET",
+        "header": [
+         {
+          "key": "Accept",
+          "value": "application/json"
+         },
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         },
+         {
+          "key": "Authorization",
+          "value": "Bearer {{partner_token}}"
+         }
+        ],
+        "url": "{{base_url}}/vendor-jobs/{{vendor_job_id}}",
+        "description": "NEW for \"Make your own package\" items: metadata.items[].builder_picks. builder, builder_lines, builder_summary, original_price are present on the same items."
+       },
+       "response": [
+        {
+         "name": "200 OK",
+         "status": "OK",
+         "code": 200,
+         "_postman_previewlanguage": "json",
+         "header": [
+          {
+           "key": "Content-Type",
+           "value": "application/json"
+          }
+         ],
+         "body": "{\n  \"id\": 36,\n  \"job_no\": \"HC-261130-0047\",\n  \"status\": \"Assigned\",\n  \"service_name\": \"LED Repairing\",\n  \"...\": \"all existing job fields unchanged\",\n  \"metadata\": {\n    \"...\": \"existing metadata unchanged\",\n    \"items\": [\n      {\n        \"id\": 1085,\n        \"service_package_id\": 1085,\n        \"name\": \"LED Repairing\",\n        \"price\": 1325,\n        \"quantity\": 1,\n        \"lineTotal\": 1325,\n        \"service_id\": 1,\n        \"image\": \"https://<api-domain>/service-packages-images/xyz.jpg\",\n        \"builder\": [\n          {\n            \"item\": \"sp-legs\",\n            \"variant\": \"sp-legs-rica\"\n          },\n          {\n            \"item\": \"sp-brows\",\n            \"variant\": null\n          }\n        ],\n        \"builder_lines\": [\n          \"LED Lights: Inspection & diagnosis, LED driver replacement - Panel / ceiling light\",\n          \"Wiring & Switches: Switch replacement\"\n        ],\n        \"builder_picks\": [\n          {\n            \"section\": \"LED Lights\",\n            \"name\": \"Inspection & diagnosis\",\n            \"variant\": null,\n            \"price\": 149\n          },\n          {\n            \"section\": \"LED Lights\",\n            \"name\": \"LED driver replacement\",\n            \"variant\": \"Panel / ceiling light\",\n            \"price\": 299\n          },\n          {\n            \"section\": \"Wiring & Switches\",\n            \"name\": \"Switch replacement\",\n            \"variant\": null,\n            \"price\": 99\n          }\n        ],\n        \"builder_summary\": \"Body waxing: Full legs - RICA spatula wax | Threading: Eyebrows\",\n        \"original_price\": 1472\n      }\n    ]\n  }\n}"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "variable": [
+  {
+   "key": "base_url",
+   "value": "http://127.0.0.1:8000/api/v1"
+  },
+  {
+   "key": "customer_id",
+   "value": "1"
+  },
+  {
+   "key": "customer_token",
+   "value": ""
+  },
+  {
+   "key": "booking_id",
+   "value": "47"
+  },
+  {
+   "key": "service_package_id",
+   "value": "521"
+  },
+  {
+   "key": "partner_token",
+   "value": ""
+  },
+  {
+   "key": "vendor_job_id",
+   "value": "36"
+  }
+ ]
+}

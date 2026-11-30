@@ -8,8 +8,8 @@ function RecentBookingTable({ rows, onViewAll }) {
       title="Recent Bookings"
       subtitle="Latest booking requests that need quick admin review."
     >
-      <div className="overflow-hidden">
-        <table className="w-full table-fixed text-left text-sm">
+      <div className="overflow-x-auto custom-thin-scrollbar lg:overflow-hidden">
+        <table className="w-full min-w-[720px] table-fixed text-left text-sm lg:min-w-0">
           <thead>
             <tr className="bg-slate-50 text-xs font-black uppercase tracking-wide text-slate-500">
               <th className="w-16 px-4 py-4 text-center">S.No.</th>

@@ -31,14 +31,17 @@ class ServicePackageSectionController extends CrudController
 
     public function index(Request $request)
     {
+        if ($request->boolean('next_sort_order')) {
+            return response()->json(['next' => $this->nextSortOrder()]);
+        }
+
         $query = ServicePackageSection::query()
             ->with([
                 'servicePackage.service:id,name,category_id',
                 'servicePackage.subService:id,name,service_id',
                 'service:id,name',
             ])
-            ->orderBy('sort_order')
-            ->orderBy('id');
+            ->orderByDesc('id');
 
         if ($request->filled('service_id')) {
             $serviceId = $request->integer('service_id');

@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import BillSummary from '../../components/checkout/BillSummary'
+import RelatedServices from '../../components/checkout/RelatedServices'
 import SelectedServices from '../../components/checkout/SelectedServices'
 import SlotSelectionModal from '../../components/checkout/SlotSelectionModal'
 import Footer from '../../components/layout/Footer'
 import Navbar from '../../components/layout/Navbar'
-import { getCartTotal, getDisplayCart } from '../../components/services/ServiceCartUtils'
+import { getCartTotal, getDisplayCart, replaceBuilderCartLine } from '../../components/services/ServiceCartUtils'
 import { useCheckoutPricing } from '../../hooks/useCheckoutPricing'
+import TaxFeesInfo from '../../components/checkout/TaxFeesInfo'
+import { getItemBuilderLines } from '../../utils/packageBuilder'
+import PackageBuilderModal from '../../components/services/PackageBuilderModal'
+import BuilderCartDetails from '../../components/services/BuilderCartDetails'
 
 const money = (value) => Math.round((Number(value) || 0) * 100) / 100
 
@@ -18,6 +23,7 @@ function CartPage({
   isLoggedIn,
   locationLabel,
   onAddSavedAddress,
+  onAddToCart,
   onUpdateSavedAddress,
   onDeleteSavedAddress,
   onBackHome,
@@ -33,12 +39,14 @@ function CartPage({
   onUpdateQuantity,
   savedAddresses = [],
   searchSuggestions,
+  servicePackages = [],
 }) {
   const displayCart = getDisplayCart(cart)
   const {
     appliedCoupon,
     applyCoupon,
     applyingCouponCode,
+    calculation,
     isApplyingCoupon,
     isLoading,
     pricing,
@@ -51,6 +59,8 @@ function CartPage({
   const { subtotal, serviceFee, discount, payable, totalToPay } = pricing
   const selectedTip = tipAmount > 0 ? tipAmount : null
 
+  // "Make your own package" line being edited from the cart: { pkg, selections, quantity }.
+  const [builderEdit, setBuilderEdit] = useState(null)
   const [couponCode, setCouponCode] = useState('')
   const [couponMessage, setCouponMessage] = useState('')
   const [couponMessageType, setCouponMessageType] = useState('')
@@ -87,6 +97,19 @@ function CartPage({
   const [isSavingAddress, setIsSavingAddress] = useState(false)
   const [editingAddressId, setEditingAddressId] = useState(null)
   const [activeDropdownId, setActiveDropdownId] = useState(null)
+  // The three-dot menu is drawn with fixed positioning so the scrolling address list can never clip it.
+  const [dropdownPosition, setDropdownPosition] = useState({ right: 0, top: 0 })
+
+  useEffect(() => {
+    if (activeDropdownId === null) return undefined
+    const close = () => setActiveDropdownId(null)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [activeDropdownId])
 
   // Location Search & GPS states
   const [locationSearchQuery, setLocationSearchQuery] = useState('')
@@ -341,12 +364,37 @@ function CartPage({
       setEditingAddressId(null)
       setAddressModalStep('list')
       setIsAddressModalOpen(false)
+      let returnToCheckout = false
+      try {
+        returnToCheckout = window.sessionStorage.getItem('rehanshi_return_to_checkout') === '1'
+        window.sessionStorage.removeItem('rehanshi_return_to_checkout')
+      } catch {
+        // ignore
+      }
+      if (returnToCheckout && saved?.id) {
+        window.history.pushState({}, '', '/checkout')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
     } catch (error) {
       console.error('Failed to save address:', error)
     } finally {
       setIsSavingAddress(false)
     }
   }
+
+  useEffect(() => {
+    let shouldOpen = false
+    try {
+      shouldOpen = window.sessionStorage.getItem('rehanshi_open_address_modal') === '1'
+      window.sessionStorage.removeItem('rehanshi_open_address_modal')
+    } catch {
+      // ignore
+    }
+    if (!shouldOpen) return
+    setAddressModalStep(savedAddresses.length ? 'list' : 'location_search')
+    setIsAddressModalOpen(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const didAutoPromptLogin = useRef(false)
 
@@ -505,36 +553,44 @@ function CartPage({
 
         {/* Desktop Empty Cart View */}
         <main className="hidden lg:block min-h-screen bg-[#F6FBFF] text-[#003F86]">
-          <Navbar
-            isLoggedIn={isLoggedIn}
-            appSettings={appSettings}
-            cartCount={cartCount}
-            locationLabel={locationLabel}
-            onBackHome={onBackHome}
-            onGlobalSearch={onGlobalSearch}
-            onLocationChange={onLocationChange}
-            onLogin={onLogin}
-            onLogout={onLogout}
-            onOpenCart={onOpenCart}
-            onOpenProfile={onOpenProfile}
-            onSearchSuggestionSelect={onSearchSuggestionSelect}
-            searchSuggestions={searchSuggestions}
-            user={currentUser}
-          />
-
-          <section className="border-b border-blue-100 bg-white">
-            <div className="mx-auto max-w-7xl px-5 py-4 lg:px-8">
-              <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Cart</p>
-              <h1 className="mt-1 text-2xl font-bold leading-tight">Nothing here yet</h1>
-            </div>
-          </section>
-
-          <section className="mx-auto max-w-4xl px-4 py-5 lg:px-8 lg:py-5">
-            <SelectedServices
-              displayCart={displayCart}
-              onShowServices={onShowServices}
-              onUpdateQuantity={onUpdateQuantity}
+          <div className="[&_nav]:shadow-none">
+            <Navbar
+              isLoggedIn={isLoggedIn}
+              appSettings={appSettings}
+              cartCount={cartCount}
+              locationLabel={locationLabel}
+              onBackHome={onBackHome}
+              onGlobalSearch={onGlobalSearch}
+              onLocationChange={onLocationChange}
+              onLogin={onLogin}
+              onLogout={onLogout}
+              onOpenCart={onOpenCart}
+              onOpenProfile={onOpenProfile}
+              onSearchSuggestionSelect={onSearchSuggestionSelect}
+              searchSuggestions={searchSuggestions}
+              user={currentUser}
             />
+          </div>
+
+          <section className="mx-auto max-w-xl px-4 py-8 lg:px-8">
+            <div className="rounded-lg border border-neutral-200/90 bg-white px-8 py-10 text-center shadow-xs">
+              <div className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-[#F4EFFF] text-[#6338E0]">
+                <svg aria-hidden="true" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
+                </svg>
+              </div>
+              <h2 className="mt-5 text-xl font-bold text-slate-900">Your cart is empty</h2>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-neutral-500">
+                Add a service you need and book a verified professional at your doorstep in a few clicks.
+              </p>
+              <button
+                className="mt-6 rounded-lg bg-[#6338E0] px-8 py-2.5 text-sm font-bold text-white shadow-md shadow-[#6338E0]/25 transition hover:bg-[#5229C0] active:scale-95"
+                onClick={onShowServices || (() => window.history.back())}
+                type="button"
+              >
+                Browse services
+              </button>
+            </div>
           </section>
 
           <Footer appSettings={appSettings} />
@@ -589,24 +645,38 @@ function CartPage({
                 const totalOriginal = origPrice * (item.quantity || 1)
 
                 return (
-                  <div key={`${item.id || item.name}-${itemIdx}`} className="pb-4 sm:pb-5">
+                  <div key={`${item.cartKey || item.id || item.name}-${itemIdx}`} className="pb-4 sm:pb-5">
                     {item.groupName && item.groupName !== category && (
                       <div className="text-sm sm:text-base font-medium text-slate-700 mb-2">
                         {item.groupName}
                       </div>
                     )}
-                    <div className="flex items-center justify-between gap-3 sm:gap-6">
-                      <div className="flex items-center border-l-2 border-neutral-300 pl-3 sm:pl-4 py-0.5 flex-1 min-w-0">
-                        <span className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                    <div className="flex items-start justify-between gap-3 sm:gap-6">
+                      <div className="border-l-2 border-neutral-300 pl-3 sm:pl-4 py-0.5 flex-1 min-w-0">
+                        <span className="block text-sm sm:text-base font-semibold text-slate-900 truncate">
                           {item.name}
                         </span>
+                        {item.builderSelections?.length ? (
+                          <BuilderCartDetails
+                            accent="text-[#6338E0]"
+                            item={item}
+                            onEdit={() => setBuilderEdit({
+                              pkg: servicePackages.find((pkg) => String(pkg.id) === String(item.id)) || item,
+                              selections: item.builderSelections,
+                              quantity: Number(item.quantity || 1),
+                            })}
+                            size="md"
+                          />
+                        ) : getItemBuilderLines(item).map((line) => (
+                          <span className="mt-0.5 block text-xs leading-snug text-slate-500" key={line}>{line}</span>
+                        ))}
                       </div>
                       <div className="flex items-center gap-4 sm:gap-6 shrink-0">
                         {/* Quantity Stepper */}
                         <div className="flex h-9 w-22 sm:h-10 sm:w-26 items-center justify-between rounded-xl bg-[#F3EAFF] border border-[#D5C5FD] px-2 text-sm sm:text-base font-bold text-[#6338E0] shadow-2xs">
                           <button
                             type="button"
-                            onClick={() => onUpdateQuantity(item.id ?? item.name, item.quantity - 1)}
+                            onClick={() => onUpdateQuantity(item.cartKey ?? item.id ?? item.name, item.quantity - 1)}
                             className="h-full px-2 text-base sm:text-lg font-black hover:text-[#5029BB] transition-colors focus:outline-none flex items-center justify-center"
                           >
                             −
@@ -614,7 +684,7 @@ function CartPage({
                           <span className="font-extrabold select-none text-[#6338E0] text-sm sm:text-base">{item.quantity}</span>
                           <button
                             type="button"
-                            onClick={() => onUpdateQuantity(item.id ?? item.name, item.quantity + 1)}
+                            onClick={() => onUpdateQuantity(item.cartKey ?? item.id ?? item.name, item.quantity + 1)}
                             className="h-full px-2 text-base sm:text-lg font-black hover:text-[#5029BB] transition-colors focus:outline-none flex items-center justify-center"
                           >
                             +
@@ -644,7 +714,7 @@ function CartPage({
         {/* Coupons and Offers */}
         <div className={`bg-white px-4 py-4 sm:px-6 sm:py-5 flex items-center justify-between transition-colors ${showCouponSuccess ? 'coupon-row-success bg-[#F3FBED]' : ''}`}>
           <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
-            <span className={`grid h-7 w-7 sm:h-8 sm:w-8 place-items-center rounded-full text-sm sm:text-base text-white font-black shadow-xs shrink-0 ${showCouponSuccess ? 'bg-[#67B529]' : 'bg-[#167634]'}`}>
+            <span className={`grid h-7 w-7 sm:h-8 sm:w-8 place-items-center rounded-full text-sm sm:text-base text-white font-black shadow-xs shrink-0 ${showCouponSuccess ? 'bg-[#3F7D17]' : 'bg-[#167634]'}`}>
               {showCouponSuccess ? '✓' : '%'}
             </span>
             <span className="text-sm sm:text-base font-bold text-slate-900 truncate">
@@ -678,7 +748,7 @@ function CartPage({
             })}
             {serviceFee > 0 && (
               <div className="flex items-center justify-between text-sm sm:text-base font-medium text-slate-700">
-                <span>Visitation & Service fee</span>
+                <span><TaxFeesInfo amount={serviceFee} /></span>
                 <span className="font-bold text-slate-900">Rs.{serviceFee}</span>
               </div>
             )}
@@ -884,9 +954,12 @@ function CartPage({
                 </button>
               </div>
               {couponMessage ? (
-                <p className={`mt-2 text-xs font-semibold ${couponMessageType === 'error' ? 'text-red-600' : 'text-[#167634]'}`}>
+                <div
+                  className={`mt-3 rounded-lg border px-3 py-2 text-xs font-semibold ${couponMessageType === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-[#167634]'}`}
+                  role="alert"
+                >
                   {couponMessage}
-                </p>
+                </div>
               ) : null}
 
               <div className="mt-5 space-y-3">
@@ -1077,19 +1150,23 @@ function CartPage({
         />
 
         <section className="border-b border-blue-100 bg-white">
-          <div className="mx-auto max-w-7xl px-5 py-4 lg:px-8">
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Cart</p>
+          <div className="mx-auto max-w-7xl px-5 py-4 lg:px-8 lg:py-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6338E0]">Cart</p>
             <h1 className="mt-1 text-2xl font-bold leading-tight">Review your cart</h1>
           </div>
         </section>
 
-        <section className="mx-auto grid max-w-7xl gap-5 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-5 lg:px-8 lg:py-5">
-          <div className="grid gap-4">
+        <section className="mx-auto grid max-w-7xl gap-5 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-4 lg:px-8 lg:py-4">
+          <div className="grid min-w-0 content-start gap-3">
             {/* Desktop & Tablet Delivery Address Selection Banner */}
-            <div className="rounded-xl border border-blue-100 bg-white px-4 py-3 shadow-2xs flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-blue-100 bg-white px-4 py-3 shadow-2xs flex items-center justify-between gap-3 lg:rounded-lg lg:border-neutral-200/90 lg:px-4 lg:py-3 lg:shadow-xs">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#F4EFFF] border border-[#D5C5FD] text-[#6338E0] text-base">
-                  📍
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#F4EFFF] border border-[#D5C5FD] text-[#6338E0] text-base lg:rounded-md">
+                  <svg className="hidden h-5 w-5 lg:block" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  <span className="lg:hidden">📍</span>
                 </span>
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Delivery Address</p>
@@ -1118,9 +1195,17 @@ function CartPage({
               onShowServices={onShowServices}
               onUpdateQuantity={onUpdateQuantity}
             />
+
+            <RelatedServices
+              cart={displayCart}
+              onAddToCart={onAddToCart}
+              servicePackages={servicePackages}
+            />
           </div>
 
           <BillSummary
+            items={displayCart}
+            serviceFeeLabel={calculation?.service_fee_label}
             appliedCoupon={appliedCoupon}
             applyingCouponCode={applyingCouponCode}
             canPlaceBooking={false}
@@ -1277,38 +1362,78 @@ function CartPage({
                           <div className="relative shrink-0">
                             <button
                               type="button"
+                              aria-expanded={String(activeDropdownId) === String(addr.id)}
+                              aria-haspopup="menu"
+                              aria-label="Address options"
                               onClick={(e) => {
                                 e.stopPropagation()
-                                setActiveDropdownId((prev) => (String(prev) === String(addr.id) ? null : addr.id))
+                                if (String(activeDropdownId) === String(addr.id)) {
+                                  setActiveDropdownId(null)
+                                  return
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect()
+                                const menuHeight = 104
+                                const opensUp = window.innerHeight - rect.bottom < menuHeight + 12
+                                setDropdownPosition({
+                                  right: Math.max(8, window.innerWidth - rect.right),
+                                  top: opensUp ? Math.max(8, rect.top - menuHeight - 6) : rect.bottom + 6,
+                                })
+                                setActiveDropdownId(addr.id)
                               }}
-                              className="p-1.5 text-neutral-600 hover:text-slate-900 transition-colors focus:outline-none mt-0.5 rounded-lg hover:bg-neutral-100"
+                              className={`mt-0.5 rounded-lg p-1.5 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-slate-900 focus:outline-none ${String(activeDropdownId) === String(addr.id) ? 'bg-neutral-100 text-slate-900' : ''}`}
                             >
                               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                                 <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
                               </svg>
                             </button>
                             {String(activeDropdownId) === String(addr.id) && (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className="absolute right-0 top-9 w-36 rounded-2xl bg-white p-1.5 shadow-xl border border-neutral-100 ring-1 ring-black/5 z-[60] animate-[fadeIn_0.15s_ease-out]"
-                              >
+                              <>
                                 <button
+                                  aria-label="Close menu"
+                                  className="fixed inset-0 z-[90] cursor-default"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setActiveDropdownId(null)
+                                  }}
                                   type="button"
-                                  onClick={() => handleEditAddress(addr)}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 rounded-xl transition text-left"
+                                />
+                                <div
+                                  className="fixed z-[91] w-40 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-xl animate-[fadeIn_0.15s_ease-out]"
+                                  onClick={(e) => e.stopPropagation()}
+                                  role="menu"
+                                  style={{ right: dropdownPosition.right, top: dropdownPosition.top }}
                                 >
-                                  <span className="text-base">✏️</span>
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteAddress(addr.id)}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-red-600 hover:bg-red-50 rounded-xl transition text-left mt-0.5"
-                                >
-                                  <span className="text-base">🗑️</span>
-                                  <span>Delete</span>
-                                </button>
-                              </div>
+                                  <button
+                                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                                    onClick={() => {
+                                      setActiveDropdownId(null)
+                                      handleEditAddress(addr)
+                                    }}
+                                    role="menuitem"
+                                    type="button"
+                                  >
+                                    <svg aria-hidden="true" className="h-4 w-4 text-[#6338E0]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                                      <path d="M12 20h9" />
+                                      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                    </svg>
+                                    Edit
+                                  </button>
+                                  <button
+                                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                                    onClick={() => {
+                                      setActiveDropdownId(null)
+                                      handleDeleteAddress(addr.id)
+                                    }}
+                                    role="menuitem"
+                                    type="button"
+                                  >
+                                    <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                                      <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />
+                                    </svg>
+                                    Delete
+                                  </button>
+                                </div>
+                              </>
                             )}
                           </div>
                         </div>
@@ -1681,6 +1806,21 @@ function CartPage({
         onSaveSlots={handleConfirmSlotsAndCheckout}
         confirmText="Confirm & Proceed"
       />
+
+      {builderEdit ? (
+        <PackageBuilderModal
+          initialSelections={builderEdit.selections}
+          onAddToCart={(cartItem) => replaceBuilderCartLine({
+            cart,
+            cartItem,
+            quantity: builderEdit.quantity,
+            onAddToCart,
+            onUpdateQuantity,
+          })}
+          onClose={() => setBuilderEdit(null)}
+          pkg={builderEdit.pkg}
+        />
+      ) : null}
     </>
   )
 }

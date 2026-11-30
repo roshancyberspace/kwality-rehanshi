@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { buildApiUrl, buildBackendUrl } from '../../config/urls'
 import { notify } from '../../utils/feedback'
 
@@ -103,6 +104,27 @@ const loadInvoiceSignature = () => {
   return signaturePromise
 }
 
+// Company contact details from Admin Settings (contact group), fetched once and shared; encoded into the QR code.
+let companyContactPromise = null
+const loadCompanyContact = () => {
+  if (!companyContactPromise) {
+    companyContactPromise = fetch(buildApiUrl('company-contact'), { headers: { Accept: 'application/json' } })
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => {
+        companyContactPromise = null
+        return null
+      })
+  }
+  return companyContactPromise
+}
+
+const buildCompanyQrText = (company) => [
+  `Company: ${company?.name || 'KwalityCare'}`,
+  company?.phone ? `Phone: ${company.phone}` : '',
+  company?.email ? `Email: ${company.email}` : '',
+  company?.address ? `Address: ${company.address}` : '',
+].filter(Boolean).join('\n')
+
 const withTimeout = (promise, ms) => Promise.race([
   promise,
   new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out while generating the ID card PDF.')), ms)),
@@ -189,6 +211,7 @@ export default function VendorIdCard({ downloadRef, hideDownload = false, member
   const initials = partner.name?.slice(0, 2)?.toUpperCase() || 'VN'
 
   const [signature, setSignature] = useState('')
+  const [companyContact, setCompanyContact] = useState(null)
   const [capturing, setCapturing] = useState(false)
   const [capturePhoto, setCapturePhoto] = useState('')
   const captureFrontRef = useRef(null)
@@ -239,6 +262,7 @@ export default function VendorIdCard({ downloadRef, hideDownload = false, member
   useEffect(() => {
     let active = true
     loadInvoiceSignature().then((src) => { if (active) setSignature(src) })
+    loadCompanyContact().then((company) => { if (active) setCompanyContact(company) })
     return () => { active = false }
   }, [])
 
@@ -250,6 +274,7 @@ export default function VendorIdCard({ downloadRef, hideDownload = false, member
 
   const renderFront = (photo, ref) => (
     <article ref={ref} className="vendor-id-card relative h-[465px] w-[390px] shrink-0 overflow-hidden rounded-[22px] border border-slate-200 bg-white shadow-lg">
+        <img alt="KwalityCare" className="absolute left-4 top-4 z-10 h-9 w-auto max-w-[112px] object-contain" src="/logo2.png" />
         <div className="flex flex-col items-center px-6 pt-5">
           <div className="grid h-[92px] w-[92px] place-items-center overflow-hidden rounded-full border-[5px] border-[#67B529] bg-slate-100">
             {photo ? (
@@ -271,10 +296,13 @@ export default function VendorIdCard({ downloadRef, hideDownload = false, member
             <CardRow label="DOB" value={dob ? formatDate(dob) : '-'} />
             <CardRow label="Mobile" value={phone} />
             <CardRow label="Email" value={email || '-'} />
-            <div className="pt-1.5">
+            <div className="pt-1.5 pr-[88px]">
               <CardRow label="Date of Joining" value={formatDate(joinDate)} />
               <CardRow label="Expire at" value={formatDate(membership.valid_until)} />
             </div>
+          </div>
+          <div className="absolute bottom-3 right-4 rounded-md bg-white p-1">
+            <QRCodeSVG bgColor="#FFFFFF" fgColor="#0B3B7A" height={72} level="M" title="KwalityCare contact details" value={buildCompanyQrText(companyContact)} width={72} />
           </div>
         </div>
     </article>

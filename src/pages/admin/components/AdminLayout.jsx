@@ -7,6 +7,7 @@ import GlobalSearchBar from './GlobalSearchBar'
 const iconPaths = {
   award: 'M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12Zm0 0v7l-3-2-3 2v-7m6 0 3-2 3 2v-7',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  bot: 'M12 3v3M8 2.5h8M8 6h8a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4ZM9 11.5h.01M15 11.5h.01M9.5 15h5M2 11v3M22 11v3',
   box: 'M21 8.5 12 13 3 8.5M12 22V13M3 8.5 12 4l9 4.5V18l-9 4-9-4Z',
   branch: 'M6 3v12a3 3 0 1 0 3 3V9a3 3 0 1 0-3-6Zm0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm-6 3h3',
   calendar: 'M8 2v4M16 2v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
@@ -109,6 +110,7 @@ function AdminLayout({
   onBackHome,
   onLogout,
   onNotificationClick,
+  onOpenNotification,
   onOpenProfileSettings,
   onTabChange,
   globalSearch,
@@ -125,7 +127,7 @@ function AdminLayout({
   const avatarUrl = buildBackendUrl(adminProfile?.metadata?.avatar_url || adminProfile?.metadata?.profile_picture || adminProfile?.avatar_url || adminProfile?.image || '')
   const navItems = navSections.flatMap((section) => section.items)
   const handleTabChange = (tab) => {
-    onTabChange(tab)
+    onTabChange?.(tab)
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setSidebarOpen(false)
     }
@@ -167,7 +169,7 @@ function AdminLayout({
             {sidebarOpen && (
               <button className="flex min-w-0 flex-1 items-center gap-2 rounded-xl p-1.5 text-left transition hover:bg-[#EEF9E8]" onClick={onBackHome} type="button">
                 
-                  <img className="h-14 sm:h-16 w-auto max-w-[200px] object-contain" src="/logo2.png" alt="Rehanshi" />
+                  <img className="h-14 sm:h-16 w-auto max-w-[200px] object-contain" src="/logo2.webp" alt="KwalityCare" width="440" height="154" />
                 
               </button>
             )}
@@ -268,12 +270,12 @@ function AdminLayout({
         </aside>
 
         <section className="min-w-0">
-          <header className="sticky top-0 z-20 border-b border-[#67B529]/20 bg-white/95 backdrop-blur">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 gap-y-2.5 px-3.5 py-2.5 lg:flex lg:min-h-[88px] lg:items-center lg:justify-between lg:px-4 lg:py-0">
+          <header className="sticky top-0 z-20 border-b border-[#67B529]/20 bg-white">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-0.5 gap-y-2.5 px-3.5 py-2.5 lg:flex lg:min-h-[88px] lg:items-center lg:justify-between lg:px-4 lg:py-0">
               <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <button
                   aria-label="Open mobile sidebar"
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-[#67B529]/40 hover:bg-[#EEF9E8] hover:text-[#67B529] lg:hidden"
+                  className="-ml-2 grid h-10 w-10 shrink-0 place-items-center bg-transparent text-slate-700 transition active:text-[#67B529] lg:hidden"
                   onClick={() => setSidebarOpen(true)}
                   title="Open sidebar"
                   type="button"
@@ -298,7 +300,7 @@ function AdminLayout({
                 />
                 <div className="group relative col-start-2 row-start-1 lg:order-none">
                   <button
-                    className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-300 bg-white text-slate-600 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#67B529] hover:bg-[#67B529] hover:text-white hover:shadow-[#67B529]/25"
+                    className="relative grid h-10 w-9 place-items-center rounded-xl bg-transparent lg:w-10 text-slate-600 transition duration-200 active:text-[#67B529] lg:border lg:border-slate-300 lg:bg-white lg:shadow-sm lg:hover:-translate-y-0.5 lg:hover:border-[#67B529] lg:hover:bg-[#67B529] lg:hover:text-white lg:hover:shadow-[#67B529]/25"
                     onClick={onNotificationClick}
                     title="Notifications"
                     type="button"
@@ -321,7 +323,13 @@ function AdminLayout({
                         const meta = getNotificationMeta(notification)
 
                         return (
-                          <article className="rounded-lg bg-slate-50 p-3" key={notification.id}>
+                          <button
+                            className="block w-full rounded-lg bg-slate-50 p-3 text-left transition hover:bg-[#EEF9E8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#67B529]"
+                            key={notification.id}
+                            onClick={() => onOpenNotification?.(notification)}
+                            title="Open"
+                            type="button"
+                          >
                             <div className="flex items-start gap-3">
                               {meta.avatarUrl ? (
                               <img alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-white" src={meta.avatarUrl} />
@@ -336,7 +344,7 @@ function AdminLayout({
                                 <p className="mt-1 line-clamp-2 text-xs font-medium leading-5 text-slate-500">{notification.message}</p>
                               </div>
                             </div>
-                          </article>
+                          </button>
                         )
                       })}
                       {!notifications.length && <p className="px-1 py-3 text-sm font-semibold text-slate-500">No notifications yet.</p>}
@@ -355,11 +363,10 @@ function AdminLayout({
                   </span>
                 </button>
                 {onLogout && (
-                  <button className="col-start-4 row-start-1 lg:order-none grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 lg:w-auto lg:px-3 lg:py-2 text-sm font-black" onClick={onLogout} title="Logout" type="button">
-                    <svg aria-hidden="true" className="h-5 w-5 shrink-0 lg:hidden" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
-                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+                  <button className="col-start-4 row-start-1 lg:order-none -mr-1.5 grid h-10 w-9 shrink-0 place-items-center rounded-xl bg-transparent text-rose-600 transition active:text-rose-800 lg:mr-0 lg:border lg:border-slate-200 lg:text-slate-600 lg:hover:border-rose-200 lg:hover:bg-rose-50 lg:hover:text-rose-700 lg:w-10 text-sm font-black" aria-label="Logout" onClick={onLogout} title="Logout" type="button">
+                    <svg aria-hidden="true" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                      <path d="M12 3v9M18.36 6.64a9 9 0 1 1-12.72 0" />
                     </svg>
-                    <span className="hidden lg:inline">Logout</span>
                   </button>
                 )}
               </div>

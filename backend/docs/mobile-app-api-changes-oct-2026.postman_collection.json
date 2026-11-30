@@ -1,0 +1,1573 @@
+{
+  "info": {
+    "_postman_id": "c38b2604-2ae5-47a9-bd2a-4a0ae2e38b78",
+    "name": "KwalityCare Mobile Apps - API Changes (22-26 Oct 2026)",
+    "description": "ALL new / changed APIs for the Customer app and Vendor app from the latest updates (22 Oct 2026 commits + Razorpay changes of 25-26 Oct 2026). Everything else is unchanged; see rehanshi-mobile-api.postman_collection.json for the full list.\n\nVariables: base_url (e.g. https://<api-domain>/api/v1), customer_token, booking_id, partner_token, partner_id, vendor_job_id, frontend_url. Bearer endpoints need Authorization: Bearer <token>. Responses are the live Laravel JSON (no extra wrapper).\n\nSUMMARY\nCustomer app:\n - OTP: max 3 requests/minute; use resend_after / retry_after (HTTP 429) for the countdown.\n - Booking detail: new otp_bypass info (vendor completed without OTP).\n - Razorpay: NEW /payments/razorpay/order + /payments/razorpay/complete (pay-first flow); /payments/razorpay/verify now idempotent with the webhook; pass notes {booking_id, booking_no} in Razorpay checkout.\nVendor app:\n - Login works at any KYC stage; use kyc.can_accept_jobs to lock Accept / Start.\n - NEW forgot password (send OTP / verify / reset).\n - Jobs carry customer location; complete without customer OTP (with reason).\n - NEW Help & Support requests.\n - NEW Referral & Bonus: referral_code at registration, GET /partners/me/referrals (with redeem state), POST /partners/me/referrals/redeem.\n - Wallet / Payouts: new transaction types, payout_type + PayPal status fields.\n - Push: job_assigned push uses channel order_alerts + loud sound order_alert (create the Android channel, add the iOS sound).\n\n--- CUSTOMER APP NOTES ---\nOnly the NEW / CHANGED customer app APIs from the Oct 2026 update. Everything else is unchanged; see rehanshi-mobile-api.postman_collection.json for the full list. Set base_url (e.g. http://127.0.0.1:8000/api/v1), customer_token and booking_id. Responses are the live Laravel JSON (no extra wrapper).\n\nOTP limit (new): at most 3 OTP requests per minute per account/number. `resend_after` in a success response is 0 while requests remain in the current minute, and becomes the number of seconds to wait once the 3rd request is used. A 4th request inside the minute returns HTTP 429 with `retry_after` (seconds). Start the resend countdown from `resend_after` / `retry_after`, and count down against a deadline (now + seconds) so it stays accurate when the app is in the background. Do not hard-code 45 seconds any more.\n\n--- VENDOR APP NOTES ---\nOnly the NEW / CHANGED vendor app APIs from the Oct 2026 update. Everything else is unchanged; see rehanshi-mobile-api.postman_collection.json for the full list. Set base_url (e.g. http://127.0.0.1:8000/api/v1), partner_token, partner_id, vendor_job_id, frontend_url. Bearer endpoints need header Authorization: Bearer {{partner_token}}. Responses are the live Laravel JSON (no extra wrapper).\n\nOTP limit (new): at most 3 OTP requests per minute per account/number. `resend_after` in a success response is 0 while requests remain in the current minute, and becomes the number of seconds to wait once the 3rd request is used. A 4th request inside the minute returns HTTP 429 with `retry_after` (seconds). Start the resend countdown from `resend_after` / `retry_after`, and count down against a deadline (now + seconds) so it stays accurate when the app is in the background. Do not hard-code 45 seconds any more.\n\nPUSH NOTIFICATIONS (changed): the \"New Job Assigned\" push (data.action_type = job_assigned) now carries data.alert_type = \"order\" and is sent with android.notification.channel_id = \"order_alerts\", sound = \"order_alert\", notification_priority = PRIORITY_MAX, default vibration; iOS aps.sound = \"order_alert.caf\", interruption-level = time-sensitive. App work needed: (1) create an Android notification channel with id \"order_alerts\" (IMPORTANCE_HIGH/MAX, vibration on) using a loud custom sound res/raw/order_alert; (2) add order_alert.caf to the iOS bundle; (3) for foreground messages, play the loud alert only when data.alert_type == \"order\". All other notifications keep the default sound/channel. The push body also includes the customer location (\"Location: ...\"), and data.service_location / data.address carry it for the job card.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Customer App",
+      "item": [
+        {
+          "name": "1. OTP requests - 3 per minute limit (changed)",
+          "description": "OTP limit (new): at most 3 OTP requests per minute per account/number. `resend_after` in a success response is 0 while requests remain in the current minute, and becomes the number of seconds to wait once the 3rd request is used. A 4th request inside the minute returns HTTP 429 with `retry_after` (seconds). Start the resend countdown from `resend_after` / `retry_after`, and count down against a deadline (now + seconds) so it stays accurate when the app is in the background. Do not hard-code 45 seconds any more. Request bodies are unchanged; only `resend_after` behaviour and the new 429 response changed.",
+          "item": [
+            {
+              "name": "Signup - Send OTP",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/customers/register/send-otp",
+                "description": "CHANGED: `resend_after` is 0 until the 3rd request in a minute, then the seconds to wait. 429 error field: `otp`.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Anita Sharma\",\n  \"email\": \"anita@example.com\",\n  \"phone\": \"9123456780\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"OTP sent successfully to your mobile number (******6780) and email (an***@example.com).\",\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": true,\n  \"masked_phone\": \"******6780\",\n  \"masked_email\": \"an***@example.com\",\n  \"masked_destination\": \"******6780\",\n  \"resend_after\": 0\n}"
+                },
+                {
+                  "name": "200 OK - 3rd request in the minute",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"OTP sent successfully to your mobile number (******6780).\",\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": false,\n  \"masked_phone\": \"******6780\",\n  \"masked_email\": null,\n  \"masked_destination\": \"******6780\",\n  \"resend_after\": 57\n}"
+                },
+                {
+                  "name": "429 OTP limit reached",
+                  "status": "Too Many Requests",
+                  "code": 429,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 42s.\",\n  \"errors\": {\n    \"otp\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 42s.\"\n    ]\n  },\n  \"retry_after\": 42\n}"
+                }
+              ]
+            },
+            {
+              "name": "Login - Send OTP",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/customers/login/send-otp",
+                "description": "CHANGED: same limit. 429 error field: `login`.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"login\": \"9123456780\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"OTP sent to your mobile number (******6780).\",\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": false,\n  \"masked_destination\": \"******6780\",\n  \"masked_phone\": \"******6780\",\n  \"resend_after\": 0\n}"
+                },
+                {
+                  "name": "429 OTP limit reached",
+                  "status": "Too Many Requests",
+                  "code": 429,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 18s.\",\n  \"errors\": {\n    \"login\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 18s.\"\n    ]\n  },\n  \"retry_after\": 18\n}"
+                }
+              ]
+            },
+            {
+              "name": "Guest Cart - Send OTP",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/customers/guest-cart/send-otp",
+                "description": "CHANGED: same limit. 429 error field: `login`.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"login\": \"9123456780\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"OTP sent successfully to your mobile number.\",\n  \"exists\": true,\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": false,\n  \"masked_destination\": \"******6780\",\n  \"resend_after\": 0\n}"
+                },
+                {
+                  "name": "429 OTP limit reached",
+                  "status": "Too Many Requests",
+                  "code": 429,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 33s.\",\n  \"errors\": {\n    \"login\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 33s.\"\n    ]\n  },\n  \"retry_after\": 33\n}"
+                }
+              ]
+            },
+            {
+              "name": "Forgot Password - Send OTP",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/customers/password/send-otp",
+                "description": "CHANGED: now also returns `resend_after`, same limit. 429 error field: `otp`.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"anita@example.com\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"OTP sent to your registered email and mobile number.\",\n  \"resend_after\": 0\n}"
+                },
+                {
+                  "name": "429 OTP limit reached",
+                  "status": "Too Many Requests",
+                  "code": 429,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 9s.\",\n  \"errors\": {\n    \"otp\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 9s.\"\n    ]\n  },\n  \"retry_after\": 9\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "2. Booking - completed without OTP (new fields)",
+          "description": "Service OTP flow is unchanged for the customer: share the booking OTP with the professional at completion. If the professional could not get the OTP, they can still finish the job with a reason; this shows up on the booking.",
+          "item": [
+            {
+              "name": "Booking Detail - otp_bypass info",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{customer_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/bookings/{{booking_id}}",
+                "description": "NEW: when the professional completed without the customer OTP, `metadata.otp_bypass` is present and the timeline has an entry \"Vendor completed without customer OTP: <reason>\". Optional for the app: show a note such as \"Completed without OTP - reason: ...\". `flag_customer` is for admin use; do not show it to the customer."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"id\": 125,\n  \"booking_no\": \"BK-2026-00125\",\n  \"service_name\": \"AC Repair\",\n  \"status\": \"Completed\",\n  \"payment_status\": \"Paid\",\n  \"timeline\": [\n    \"Booking placed\",\n    \"Vendor update: OTP verified\",\n    \"Vendor completed without customer OTP: Customer is not providing the OTP.\",\n    \"Vendor update: Completed\"\n  ],\n  \"metadata\": {\n    \"service_otp\": \"4821\",\n    \"otp_bypass\": {\n      \"reason\": \"Customer is not providing the OTP.\",\n      \"flag_customer\": false,\n      \"partner_id\": 12,\n      \"partner_name\": \"Ravi Kumar\",\n      \"recorded_at\": \"2026-10-22T12:40:03.000000Z\",\n      \"job_status\": \"OTP verified\"\n    }\n  }\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "3. Razorpay Online Payment (new / changed)",
+          "description": "Two supported flows. Both are safe if the app is killed or the phone dies after payment: Razorpay's server webhook confirms the payment and the booking is created / marked Paid without the app.\n\nFLOW A (recommended, NEW) - pay first, booking created after payment:\n 1. POST /payments/razorpay/order with the SAME body as POST /bookings (payment_method = razorpay). Server validates cart/coupon/amount and returns order_id, amount (paise), key. No booking is created yet.\n 2. Open the Razorpay checkout SDK with key, order_id, amount, currency.\n 3. On SDK success, POST /payments/razorpay/complete with razorpay_order_id, razorpay_payment_id, razorpay_signature. Response contains the created booking.\n 4. If complete returns 202 (pending) or the app was closed, the webhook creates the booking; just refresh the bookings list.\n\nFLOW B (existing, CHANGED) - booking first, then pay:\n 1. POST /bookings (payment_method = razorpay) -> booking id / booking_no.\n 2. Open Razorpay checkout and PUT notes: { booking_id, booking_no } in the checkout options (NEW requirement - the webhook uses these notes to mark the booking Paid if the app dies before calling verify).\n 3. POST /payments/razorpay/verify. Verify is now idempotent: if the webhook already marked it Paid it returns 200 'Payment already verified.'\n\nNever mark a booking paid in the app only from the SDK callback - always use the complete / verify response.",
+          "item": [
+            {
+              "name": "Create Razorpay Order (checkout intent)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{customer_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/payments/razorpay/order",
+                "description": "NEW. Body = same validated payload as POST /bookings. `payment_method` / `payment_status` are forced to razorpay / Pending by the server. `amount` in the response is in PAISE (pass directly to the Razorpay SDK). Keep `intent_id` / `order_id` locally until complete succeeds. Minimum amount Rs. 1. Rate limit: 20 requests/minute.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customer_name\": \"Demo Customer\",\n  \"customer_phone\": \"9876543210\",\n  \"service_name\": \"AC Repair\",\n  \"scheduled_at\": \"2026-10-28 11:00:00\",\n  \"address\": \"Jaipur, Rajasthan\",\n  \"payment_method\": \"razorpay\",\n  \"amount\": 548,\n  \"tip_amount\": 0,\n  \"service_id\": 1,\n  \"package_id\": 1,\n  \"coupon_code\": \"SAVE10\",\n  \"notes\": \"Please bring appropriate tools\",\n  \"metadata\": {\n    \"customer_id\": 21,\n    \"items\": [\n      {\n        \"id\": 5,\n        \"qty\": 1,\n        \"quantity\": 1\n      }\n    ],\n    \"source\": \"customer_mobile_app\"\n  }\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "201 Created",
+                  "status": "Created",
+                  "code": 201,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"intent_id\": 41,\n  \"order_id\": \"order_PZx8ab12CdEf34\",\n  \"amount\": 54800,\n  \"currency\": \"INR\",\n  \"key\": \"rzp_live_xxxxxxxxxxxx\"\n}"
+                },
+                {
+                  "name": "422 Validation (cart / coupon / amount)",
+                  "status": "Unprocessable Entity",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"The given data was invalid.\",\n  \"errors\": {\n    \"amount\": [\n      \"Amount does not match the cart total.\"\n    ]\n  }\n}"
+                },
+                {
+                  "name": "422 Amount below Rs. 1",
+                  "status": "Unprocessable Entity",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Online payment amount must be at least ₹1.\"\n}"
+                },
+                {
+                  "name": "502 Razorpay unreachable",
+                  "status": "Bad Gateway",
+                  "code": 502,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Could not reach Razorpay. Please retry.\"\n}"
+                },
+                {
+                  "name": "503 Razorpay not configured",
+                  "status": "Service Unavailable",
+                  "code": 503,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Razorpay is not configured on the server.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "Complete Razorpay Order (place booking)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{customer_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/payments/razorpay/complete",
+                "description": "NEW. Call right after Razorpay SDK success with the 3 values from the SDK. Server checks the signature, re-fetches the payment from Razorpay, matches order + amount, captures if needed and creates the booking (or returns the one already created by the webhook - safe to retry). 202 = payment received but booking still being confirmed: show 'Booking will be confirmed shortly' and refresh bookings after a few seconds. Rate limit: 30 requests/minute.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"razorpay_order_id\": \"order_PZx8ab12CdEf34\",\n  \"razorpay_payment_id\": \"pay_PZx9QwErTy5678\",\n  \"razorpay_signature\": \"9e1f0c...hmac_sha256\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK - booking placed",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": true,\n  \"message\": \"Payment verified and booking placed.\",\n  \"booking\": {\n    \"id\": 126,\n    \"booking_no\": \"BK-2026-00126\",\n    \"status\": \"Pending\",\n    \"payment_status\": \"Paid\",\n    \"payment_method\": \"razorpay\",\n    \"amount\": \"548.00\",\n    \"...\": \"same booking object as GET /bookings/{id}\"\n  }\n}"
+                },
+                {
+                  "name": "202 Pending (webhook will finish)",
+                  "status": "Accepted",
+                  "code": 202,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"pending\": true,\n  \"message\": \"Payment received. Your booking will be confirmed shortly.\"\n}"
+                },
+                {
+                  "name": "422 Invalid signature",
+                  "status": "Unprocessable Entity",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"Invalid payment signature.\"\n}"
+                },
+                {
+                  "name": "422 Payment not found",
+                  "status": "Unprocessable Entity",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"Payment not found at Razorpay.\"\n}"
+                },
+                {
+                  "name": "404 Checkout session not found",
+                  "status": "Not Found",
+                  "code": 404,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"Checkout session not found.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "Verify Razorpay Payment (existing booking)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{customer_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/payments/razorpay/verify",
+                "description": "CHANGED (request/response shape same as before). Use for FLOW B (booking already created). `booking_id` OR `booking_no` required. If `razorpay_order_id` / `razorpay_signature` is sent, the signature must match. Now idempotent with the webhook: if the webhook already recorded this payment it returns 200 'Payment already verified.' Rate limit: 30 requests/minute.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"booking_id\": 125,\n  \"razorpay_order_id\": \"order_PZx8ab12CdEf34\",\n  \"razorpay_payment_id\": \"pay_PZx9QwErTy5678\",\n  \"razorpay_signature\": \"9e1f0c...hmac_sha256\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": true,\n  \"message\": \"Payment verified successfully.\",\n  \"payment\": {\n    \"payment_id\": \"pay_PZx9QwErTy5678\",\n    \"amount\": \"548.00\",\n    \"status\": \"Paid\",\n    \"paid_at\": \"2026-10-26T10:15:22.000000Z\"\n  },\n  \"booking\": {\n    \"id\": 125,\n    \"booking_no\": \"BK-2026-00125\",\n    \"status\": \"Pending\",\n    \"payment_status\": \"Paid\",\n    \"payment_method\": \"razorpay\"\n  }\n}"
+                },
+                {
+                  "name": "200 Already verified (webhook was first)",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": true,\n  \"message\": \"Payment already verified.\",\n  \"payment\": {\n    \"payment_id\": \"pay_PZx9QwErTy5678\",\n    \"amount\": \"548.00\",\n    \"status\": \"Paid\",\n    \"paid_at\": \"2026-10-26T10:15:20.000000Z\"\n  },\n  \"booking\": {\n    \"id\": 125,\n    \"booking_no\": \"BK-2026-00125\",\n    \"status\": \"Pending\",\n    \"payment_status\": \"Paid\",\n    \"payment_method\": \"razorpay\"\n  }\n}"
+                },
+                {
+                  "name": "409 Payment used for another booking",
+                  "status": "Conflict",
+                  "code": 409,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"This payment is already used for another booking.\"\n}"
+                },
+                {
+                  "name": "422 Invalid signature",
+                  "status": "Unprocessable Entity",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"Invalid payment signature.\"\n}"
+                },
+                {
+                  "name": "422 Amount mismatch / not completed",
+                  "status": "Unprocessable Entity",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"status\": \"created\",\n  \"message\": \"Paid amount does not match the booking amount.\"\n}"
+                },
+                {
+                  "name": "404 Booking not found",
+                  "status": "Not Found",
+                  "code": 404,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"Booking not found.\"\n}"
+                },
+                {
+                  "name": "502 Razorpay unreachable",
+                  "status": "Bad Gateway",
+                  "code": 502,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"verified\": false,\n  \"message\": \"Could not reach Razorpay. Please retry.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "Razorpay Webhook (server only - NOT for app)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Razorpay-Signature",
+                    "value": "<hmac_sha256 of raw body with webhook secret>"
+                  }
+                ],
+                "url": "{{base_url}}/payments/razorpay/webhook",
+                "description": "NEW. Server-to-server only, called by Razorpay. Do NOT call from the mobile app. Configure in Razorpay Dashboard -> Webhooks: URL = https://<api-domain>/api/v1/payments/razorpay/webhook, events payment.captured, payment.authorized, payment.failed, order.paid; save the same secret in Admin -> Settings -> Payment methods -> Razorpay -> Webhook secret. Header X-Razorpay-Signature is required. Listed here so the app team knows why a booking can become Paid / appear without the app calling complete or verify.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"event\": \"payment.captured\",\n  \"payload\": {\n    \"payment\": {\n      \"entity\": {\n        \"id\": \"pay_PZx9QwErTy5678\",\n        \"order_id\": \"order_PZx8ab12CdEf34\",\n        \"amount\": 54800,\n        \"currency\": \"INR\",\n        \"status\": \"captured\",\n        \"notes\": {\n          \"booking_id\": \"125\",\n          \"booking_no\": \"BK-2026-00125\"\n        }\n      }\n    }\n  }\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 Booked (Flow A)",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"status\": \"booked\",\n  \"booking_id\": 126\n}"
+                },
+                {
+                  "name": "200 Paid (Flow B)",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"status\": \"paid\",\n  \"booking_id\": 125\n}"
+                },
+                {
+                  "name": "400 Invalid signature",
+                  "status": "Bad Request",
+                  "code": 400,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Invalid signature.\"\n}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Vendor App",
+      "item": [
+        {
+          "name": "1. Vendor Login & KYC (changed)",
+          "description": "Vendors can now log in at any KYC stage. Only blocked / suspended accounts are refused. Use `kyc.can_accept_jobs` to enable Accept / Start buttons and show `kyc.message`, `kyc.steps` and `kyc.eligible_when` on the home screen until KYC is approved.",
+          "item": [
+            {
+              "name": "Vendor Login (KYC-tolerant)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/partners/login",
+                "description": "CHANGED: earlier a vendor without approved KYC got HTTP 403 and no token. Now login succeeds and returns `auth_token` plus a `kyc` progress object. Store `partner.auth_token` and send it as Bearer token. HTTP 403 now means the account is blocked or suspended.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"login\": \"9876543210\",\n  \"password\": \"secret123\",\n  \"device_id\": \"android-abc123\",\n  \"device_name\": \"Redmi Note 12\",\n  \"fcm_token\": \"FCM_TOKEN\",\n  \"platform\": \"android\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK - KYC pending (login allowed, jobs locked)",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Vendor login successful.\",\n  \"can_login\": true,\n  \"kyc\": {\n    \"status\": \"Pending\",\n    \"can_accept_jobs\": false,\n    \"message\": \"KYC verification is in progress. You can use the panel now, but you can accept and perform jobs only after admin approves your KYC.\",\n    \"rejected_reason\": null,\n    \"documents\": {\n      \"submitted\": 3,\n      \"verified\": 1,\n      \"rejected\": 0\n    },\n    \"steps\": [\n      {\n        \"key\": \"profile\",\n        \"label\": \"Profile and service details submitted\",\n        \"done\": true\n      },\n      {\n        \"key\": \"documents\",\n        \"label\": \"KYC documents uploaded\",\n        \"done\": true\n      },\n      {\n        \"key\": \"verification\",\n        \"label\": \"Documents verified by admin\",\n        \"done\": false\n      },\n      {\n        \"key\": \"approval\",\n        \"label\": \"Final KYC approval\",\n        \"done\": false\n      }\n    ],\n    \"remaining_steps\": [\n      \"Documents verified by admin\",\n      \"Final KYC approval\"\n    ],\n    \"eligible_when\": \"Once all remaining steps are completed and admin approves your KYC.\"\n  },\n  \"partner\": {\n    \"id\": 12,\n    \"name\": \"Ravi Kumar\",\n    \"business_name\": \"Ravi AC Services\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ravi@example.com\",\n    \"kyc_status\": \"Pending\",\n    \"status\": \"Pending\",\n    \"availability\": \"Unavailable\",\n    \"referral_code\": \"KCCAB7Q\",\n    \"referred_by_partner_id\": 5,\n    \"service_names\": [\n      \"AC Repair\"\n    ],\n    \"profile_picture\": \"documents/vendor-kyc/profile.jpg\",\n    \"kyc\": {\n      \"status\": \"Pending\",\n      \"can_accept_jobs\": false,\n      \"message\": \"KYC verification is in progress. You can use the panel now, but you can accept and perform jobs only after admin approves your KYC.\",\n      \"rejected_reason\": null,\n      \"documents\": {\n        \"submitted\": 3,\n        \"verified\": 1,\n        \"rejected\": 0\n      },\n      \"steps\": [\n        {\n          \"key\": \"profile\",\n          \"label\": \"Profile and service details submitted\",\n          \"done\": true\n        },\n        {\n          \"key\": \"documents\",\n          \"label\": \"KYC documents uploaded\",\n          \"done\": true\n        },\n        {\n          \"key\": \"verification\",\n          \"label\": \"Documents verified by admin\",\n          \"done\": false\n        },\n        {\n          \"key\": \"approval\",\n          \"label\": \"Final KYC approval\",\n          \"done\": false\n        }\n      ],\n      \"remaining_steps\": [\n        \"Documents verified by admin\",\n        \"Final KYC approval\"\n      ],\n      \"eligible_when\": \"Once all remaining steps are completed and admin approves your KYC.\"\n    },\n    \"auth_token\": \"15|qWErTy...\",\n    \"token_type\": \"Bearer\"\n  }\n}"
+                },
+                {
+                  "name": "200 OK - KYC approved",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Vendor login successful.\",\n  \"can_login\": true,\n  \"kyc\": {\n    \"status\": \"Approved\",\n    \"can_accept_jobs\": true,\n    \"message\": \"KYC approved. You can accept and perform jobs.\",\n    \"rejected_reason\": null,\n    \"documents\": {\n      \"submitted\": 3,\n      \"verified\": 3,\n      \"rejected\": 0\n    },\n    \"steps\": [\n      {\n        \"key\": \"profile\",\n        \"label\": \"Profile and service details submitted\",\n        \"done\": true\n      },\n      {\n        \"key\": \"documents\",\n        \"label\": \"KYC documents uploaded\",\n        \"done\": true\n      },\n      {\n        \"key\": \"verification\",\n        \"label\": \"Documents verified by admin\",\n        \"done\": true\n      },\n      {\n        \"key\": \"approval\",\n        \"label\": \"Final KYC approval\",\n        \"done\": true\n      }\n    ],\n    \"remaining_steps\": [],\n    \"eligible_when\": null\n  },\n  \"partner\": {\n    \"id\": 12,\n    \"name\": \"Ravi Kumar\",\n    \"business_name\": \"Ravi AC Services\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ravi@example.com\",\n    \"kyc_status\": \"Approved\",\n    \"status\": \"Active\",\n    \"availability\": \"Unavailable\",\n    \"referral_code\": \"KCCAB7Q\",\n    \"referred_by_partner_id\": 5,\n    \"service_names\": [\n      \"AC Repair\"\n    ],\n    \"profile_picture\": \"documents/vendor-kyc/profile.jpg\",\n    \"kyc\": {\n      \"status\": \"Approved\",\n      \"can_accept_jobs\": true,\n      \"message\": \"KYC approved. You can accept and perform jobs.\",\n      \"rejected_reason\": null,\n      \"documents\": {\n        \"submitted\": 3,\n        \"verified\": 3,\n        \"rejected\": 0\n      },\n      \"steps\": [\n        {\n          \"key\": \"profile\",\n          \"label\": \"Profile and service details submitted\",\n          \"done\": true\n        },\n        {\n          \"key\": \"documents\",\n          \"label\": \"KYC documents uploaded\",\n          \"done\": true\n        },\n        {\n          \"key\": \"verification\",\n          \"label\": \"Documents verified by admin\",\n          \"done\": true\n        },\n        {\n          \"key\": \"approval\",\n          \"label\": \"Final KYC approval\",\n          \"done\": true\n        }\n      ],\n      \"remaining_steps\": [],\n      \"eligible_when\": null\n    },\n    \"auth_token\": \"15|qWErTy...\",\n    \"token_type\": \"Bearer\"\n  }\n}"
+                },
+                {
+                  "name": "403 Blocked / suspended account",
+                  "status": "Forbidden",
+                  "code": 403,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Your vendor account is blocked. Please contact support.\",\n  \"errors\": {\n    \"login\": [\n      \"Your vendor account is blocked.\"\n    ]\n  },\n  \"can_login\": false\n}"
+                },
+                {
+                  "name": "422 Wrong credentials",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Invalid vendor login details.\",\n  \"errors\": {\n    \"login\": [\n      \"Invalid vendor login details.\"\n    ]\n  }\n}"
+                }
+              ]
+            },
+            {
+              "name": "Get Current Vendor (Me) - includes kyc",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/partners/me",
+                "description": "CHANGED: `partner.kyc` is now included. Call on app start / pull-to-refresh to update the KYC banner after admin approval."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Vendor session active.\",\n  \"can_login\": true,\n  \"partner\": {\n    \"id\": 12,\n    \"name\": \"Ravi Kumar\",\n    \"business_name\": \"Ravi AC Services\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ravi@example.com\",\n    \"kyc_status\": \"Pending\",\n    \"status\": \"Pending\",\n    \"availability\": \"Unavailable\",\n    \"referral_code\": \"KCCAB7Q\",\n    \"referred_by_partner_id\": 5,\n    \"service_names\": [\n      \"AC Repair\"\n    ],\n    \"profile_picture\": \"documents/vendor-kyc/profile.jpg\",\n    \"kyc\": {\n      \"status\": \"Pending\",\n      \"can_accept_jobs\": false,\n      \"message\": \"KYC verification is in progress. You can use the panel now, but you can accept and perform jobs only after admin approves your KYC.\",\n      \"rejected_reason\": null,\n      \"documents\": {\n        \"submitted\": 3,\n        \"verified\": 1,\n        \"rejected\": 0\n      },\n      \"steps\": [\n        {\n          \"key\": \"profile\",\n          \"label\": \"Profile and service details submitted\",\n          \"done\": true\n        },\n        {\n          \"key\": \"documents\",\n          \"label\": \"KYC documents uploaded\",\n          \"done\": true\n        },\n        {\n          \"key\": \"verification\",\n          \"label\": \"Documents verified by admin\",\n          \"done\": false\n        },\n        {\n          \"key\": \"approval\",\n          \"label\": \"Final KYC approval\",\n          \"done\": false\n        }\n      ],\n      \"remaining_steps\": [\n        \"Documents verified by admin\",\n        \"Final KYC approval\"\n      ],\n      \"eligible_when\": \"Once all remaining steps are completed and admin approves your KYC.\"\n    },\n    \"auth_token\": null,\n    \"token_type\": null\n  }\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "2. Vendor Forgot Password (new)",
+          "description": "Three-step reset: send OTP -> verify OTP -> set new password. `login` is the registered 10-digit mobile number (no country code) or email. OTP limit (new): at most 3 OTP requests per minute per account/number. `resend_after` in a success response is 0 while requests remain in the current minute, and becomes the number of seconds to wait once the 3rd request is used. A 4th request inside the minute returns HTTP 429 with `retry_after` (seconds). Start the resend countdown from `resend_after` / `retry_after`, and count down against a deadline (now + seconds) so it stays accurate when the app is in the background. Do not hard-code 45 seconds any more.",
+          "item": [
+            {
+              "name": "Send Password Reset OTP",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/partners/password/send-otp",
+                "description": "Sends a 6-digit OTP by SMS (and email if available), valid 10 minutes. The response is the same whether or not the account exists (prevents account guessing).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"login\": \"9876543210\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"If a vendor account exists for these details, an OTP has been sent to the registered mobile number and email.\",\n  \"resend_after\": 0\n}"
+                },
+                {
+                  "name": "200 OK - 3rd request in the minute",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"If a vendor account exists for these details, an OTP has been sent to the registered mobile number and email.\",\n  \"resend_after\": 51\n}"
+                },
+                {
+                  "name": "429 OTP limit reached",
+                  "status": "Too Many Requests",
+                  "code": 429,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 42s.\",\n  \"errors\": {\n    \"login\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 42s.\"\n    ]\n  },\n  \"retry_after\": 42\n}"
+                },
+                {
+                  "name": "422 Invalid mobile format",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Mobile number must be exactly 10 digits without country code.\",\n  \"errors\": {\n    \"login\": [\n      \"Mobile number must be exactly 10 digits without country code.\"\n    ]\n  }\n}"
+                }
+              ]
+            },
+            {
+              "name": "Verify Password Reset OTP",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/partners/password/verify-otp",
+                "description": "Returns a one-time `reset_token` (64 chars) used in the next step. 5 wrong attempts invalidate the OTP.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"login\": \"9876543210\",\n  \"otp\": \"482913\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"OTP verified. You can now set a new password.\",\n  \"reset_token\": \"f3Kx9...64-characters...Qp2\"\n}"
+                },
+                {
+                  "name": "422 Invalid / expired OTP",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Invalid or expired OTP.\",\n  \"errors\": {\n    \"otp\": [\n      \"Invalid or expired OTP.\"\n    ]\n  }\n}"
+                }
+              ]
+            },
+            {
+              "name": "Reset Password",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/partners/password/reset",
+                "description": "Sets the new password (min 8 chars). All existing vendor sessions/tokens are logged out; send the user to the login screen.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"login\": \"9876543210\",\n  \"password\": \"NewPass@123\",\n  \"password_confirmation\": \"NewPass@123\",\n  \"reset_token\": \"f3Kx9...64-characters...Qp2\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Password changed successfully. Please login with your new password.\"\n}"
+                },
+                {
+                  "name": "422 Session expired",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Password reset session has expired. Please request a new OTP.\"\n}"
+                },
+                {
+                  "name": "422 Validation",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"The password field confirmation does not match.\",\n  \"errors\": {\n    \"password\": [\n      \"The password field confirmation does not match.\"\n    ]\n  }\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "3. Vendor Jobs (changed)",
+          "description": "Job list shows the customer location; job actions are gated by KYC; a job can be completed without the customer OTP with a reason.",
+          "item": [
+            {
+              "name": "Vendor Jobs - with customer location",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/vendor-jobs?partner_id={{partner_id}}&lite=1&per_page=40",
+                "description": "Show `address` (customer booking address) on every job card so the vendor can decide before Accept / Reject. GPS pin: `metadata.customer_location` {latitude, longitude}; structured address: `metadata.service_address`. Maps link: https://www.google.com/maps/search/?api=1&query=<lat>,<lng> (fallback: the address text)."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"current_page\": 1,\n  \"data\": [\n    {\n      \"id\": 88,\n      \"job_no\": \"BK-2026-00125\",\n      \"partner_id\": 12,\n      \"customer_name\": \"Anita Sharma\",\n      \"service_name\": \"AC Repair\",\n      \"address\": \"Flat 204, Green Residency, Gomti Nagar, Lucknow 226010\",\n      \"slot\": \"2026-10-23 11:00\",\n      \"amount\": \"799.00\",\n      \"status\": \"New request\",\n      \"next_action\": \"Accept job\",\n      \"metadata\": {\n        \"booking_id\": 125,\n        \"booking_no\": \"BK-2026-00125\",\n        \"customer_phone\": \"9123456780\",\n        \"customer_location\": {\n          \"latitude\": 26.8467,\n          \"longitude\": 80.9462\n        },\n        \"service_address\": {\n          \"street\": \"Flat 204, Green Residency\",\n          \"area\": \"Gomti Nagar\",\n          \"city\": \"Lucknow\",\n          \"pincode\": \"226010\"\n        },\n        \"payment\": \"razorpay - Paid\",\n        \"otp\": \"4821\"\n      }\n    }\n  ],\n  \"last_page\": 1,\n  \"per_page\": 40,\n  \"total\": 1\n}"
+                }
+              ]
+            },
+            {
+              "name": "Accept / update job - KYC gate",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/vendor-jobs/{{vendor_job_id}}?actor_partner_id={{partner_id}}",
+                "description": "CHANGED: if the vendor KYC is not Approved (or account not Active), any status change (Accept, Start, Complete...) returns HTTP 403. Disable these buttons when `kyc.can_accept_jobs` is false.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customer_name\": \"Anita Sharma\",\n  \"service_name\": \"AC Repair\",\n  \"status\": \"Accepted\",\n  \"next_action\": \"Reach customer and upload start proof\",\n  \"metadata\": {\n    \"accepted_at\": \"2026-10-22T10:15:00.000Z\"\n  }\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "403 KYC not approved",
+                  "status": "Forbidden",
+                  "code": 403,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Your KYC verification is not approved yet. You can accept and perform jobs once admin approves your KYC.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "Complete without customer OTP (new)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/vendor-jobs/{{vendor_job_id}}?actor_partner_id={{partner_id}}",
+                "description": "NEW alternative to \"Verify OTP\" when the customer refuses / cannot share the completion OTP. Send status `OTP verified` with `metadata.otp_bypass` (reason min 5 chars, optional flag_customer) and `metadata.work.otp_bypassed = true`. The job then continues the normal flow (upload final proof -> Completed). Reason and details are saved on the booking for admin review; admin gets a notification; if `flag_customer` is true the customer is flagged for admin action. Send the full existing `metadata` object back with these keys merged in (same as other job updates).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customer_name\": \"Anita Sharma\",\n  \"service_name\": \"AC Repair\",\n  \"status\": \"OTP verified\",\n  \"next_action\": \"Upload final work proof\",\n  \"metadata\": {\n    \"otp_bypass\": {\n      \"reason\": \"Customer is not providing the OTP.\",\n      \"flag_customer\": true,\n      \"at\": \"2026-10-22T12:40:00.000Z\",\n      \"partner_id\": 12\n    },\n    \"work\": {\n      \"otp_verified_at\": \"2026-10-22T12:40:00.000Z\",\n      \"otp_bypassed\": true\n    },\n    \"status_times\": {\n      \"otp_verified\": \"2026-10-22T12:40:00.000Z\"\n    }\n  }\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"id\": 88,\n  \"job_no\": \"BK-2026-00125\",\n  \"status\": \"OTP verified\",\n  \"next_action\": \"Upload final work proof\",\n  \"metadata\": {\n    \"otp_bypass\": {\n      \"reason\": \"Customer is not providing the OTP.\",\n      \"flag_customer\": true,\n      \"at\": \"2026-10-22T12:40:00.000Z\",\n      \"partner_id\": 12\n    },\n    \"work\": {\n      \"otp_verified_at\": \"2026-10-22T12:40:00.000Z\",\n      \"otp_bypassed\": true\n    }\n  }\n}"
+                },
+                {
+                  "name": "422 Reason missing / too short",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Please give a short reason for completing without the customer OTP.\",\n  \"errors\": {\n    \"metadata.otp_bypass.reason\": [\n      \"Please give a short reason for completing without the customer OTP.\"\n    ]\n  }\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "4. Help & Support (new)",
+          "description": "Vendor raises a help request with optional screenshots; admin sees it under Support Tickets (type \"Vendor Help\").",
+          "item": [
+            {
+              "name": "Submit Help Request",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/partners/me/support-tickets",
+                "description": "multipart/form-data. `message` required (5-2000 chars), `subject` optional (auto-filled from message), up to 5 screenshots in `images[]` (image, max 5 MB each).",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "subject",
+                      "value": "Payment not received",
+                      "type": "text"
+                    },
+                    {
+                      "key": "message",
+                      "value": "Job BK-2026-00125 completed yesterday but payment is not showing in my wallet.",
+                      "type": "text"
+                    },
+                    {
+                      "key": "images[]",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "images[]",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "name": "201 Created",
+                  "status": "Created",
+                  "code": 201,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"id\": 41,\n  \"ticket_no\": \"TIC-48213\",\n  \"name\": \"Ravi Kumar\",\n  \"type\": \"Vendor Help\",\n  \"subject\": \"Payment not received\",\n  \"priority\": \"Medium\",\n  \"status\": \"Open\",\n  \"metadata\": {\n    \"description\": \"Job BK-2026-00125 completed yesterday but payment is not showing in my wallet.\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ravi@example.com\",\n    \"partner_id\": 12,\n    \"image\": \"http://127.0.0.1:8000/support-tickets-images/abc.jpg\",\n    \"images\": [\n      \"http://127.0.0.1:8000/support-tickets-images/abc.jpg\",\n      \"http://127.0.0.1:8000/support-tickets-images/def.png\"\n    ],\n    \"source\": \"vendor_help\"\n  },\n  \"phone\": \"9876543210\",\n  \"email\": \"ravi@example.com\",\n  \"description\": \"Job BK-2026-00125 completed yesterday but payment is not showing in my wallet.\",\n  \"image\": \"http://127.0.0.1:8000/support-tickets-images/abc.jpg\",\n  \"images\": [\n    \"http://127.0.0.1:8000/support-tickets-images/abc.jpg\",\n    \"http://127.0.0.1:8000/support-tickets-images/def.png\"\n  ],\n  \"customer_id\": null,\n  \"partner_id\": 12,\n  \"created_at\": \"2026-10-22T13:05:11.000000Z\",\n  \"updated_at\": \"2026-10-22T13:05:11.000000Z\"\n}"
+                },
+                {
+                  "name": "422 Validation",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"The message field is required.\",\n  \"errors\": {\n    \"message\": [\n      \"The message field is required.\"\n    ]\n  }\n}"
+                },
+                {
+                  "name": "401 Missing / invalid token",
+                  "status": "Unauthorized",
+                  "code": 401,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Unauthenticated.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "My Help Requests",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/partners/me/support-tickets",
+                "description": "Latest 50 help requests of the logged-in vendor. Status values: Open, Resolved, Closed."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "[\n  {\n    \"id\": 41,\n    \"ticket_no\": \"TIC-48213\",\n    \"type\": \"Vendor Help\",\n    \"subject\": \"Payment not received\",\n    \"status\": \"Open\",\n    \"description\": \"Job BK-2026-00125 completed yesterday but payment is not showing in my wallet.\",\n    \"images\": [\n      \"http://127.0.0.1:8000/support-tickets-images/abc.jpg\"\n    ],\n    \"partner_id\": 12,\n    \"created_at\": \"2026-10-22T13:05:11.000000Z\"\n  }\n]"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5. Referral & Bonus (new)",
+          "description": "Every vendor has a referral code. Invite link: {{frontend_url}}/become-service-provider?ref=<CODE>. When a referred vendor completes their first successful booking, the referrer gets an admin-configured bonus (Rs. 50-100) in the wallet (auto, or after admin approval). Credited bonus is normal wallet balance and can be withdrawn with the existing Payouts (withdrawal) API.",
+          "item": [
+            {
+              "name": "My Referrals",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/partners/me/referrals",
+                "description": "Referral code, current bonus amount, stats, redeem state and history for the referral screen. `redeem.available` = credited referral bonus not yet redeemed (capped by wallet balance); enable the Redeem button when `redeem.can_redeem` is true; `redeem.requests` lists past redeem requests (status Pending / Paid / Rejected). `history[].status`: Registered (waiting for first booking), Pending Approval (admin review), Credited (in wallet), Rejected. Build the share link on the app with the code."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"enabled\": true,\n  \"referral_code\": \"KCCAB7Q\",\n  \"bonus_amount\": 50,\n  \"stats\": {\n    \"total_referrals\": 3,\n    \"successful_registrations\": 2,\n    \"qualified\": 2,\n    \"pending_bonus\": 50,\n    \"credited_amount\": 50\n  },\n  \"redeem\": {\n    \"available\": 50,\n    \"min_amount\": 50,\n    \"can_redeem\": true,\n    \"redeemed\": 0,\n    \"pending\": 0,\n    \"requests\": []\n  },\n  \"history\": [\n    {\n      \"id\": 9,\n      \"referred_name\": \"Sunil Verma\",\n      \"registered_at\": \"2026-10-01T09:12:00.000000Z\",\n      \"kyc_status\": \"Approved\",\n      \"status\": \"Credited\",\n      \"bonus_amount\": 50,\n      \"first_booking_no\": \"BK-2026-00101\",\n      \"credited_at\": \"2026-10-05T16:40:00.000000Z\"\n    },\n    {\n      \"id\": 11,\n      \"referred_name\": \"Pooja Singh\",\n      \"registered_at\": \"2026-10-10T11:00:00.000000Z\",\n      \"kyc_status\": \"Approved\",\n      \"status\": \"Pending Approval\",\n      \"bonus_amount\": 50,\n      \"first_booking_no\": \"BK-2026-00118\",\n      \"credited_at\": null\n    },\n    {\n      \"id\": 14,\n      \"referred_name\": \"Amit Yadav\",\n      \"registered_at\": \"2026-10-20T08:30:00.000000Z\",\n      \"kyc_status\": \"Pending\",\n      \"status\": \"Registered\",\n      \"bonus_amount\": 0,\n      \"first_booking_no\": null,\n      \"credited_at\": null\n    }\n  ]\n}"
+                },
+                {
+                  "name": "401 Missing / invalid token",
+                  "status": "Unauthorized",
+                  "code": 401,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Unauthenticated.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "Redeem Referral Earnings",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/partners/me/referrals/redeem",
+                "description": "NEW (same API for web panel and mobile app). Creates a withdrawal request from credited referral earnings; the amount is reserved from the wallet and paid to the active bank account after admin approval (admin: Payouts, Type = Referral redeem). Rejected requests return the amount to the wallet. `amount` optional - omit to redeem the full available balance. `source`: app (default) or web. Minimum amount is set by admin (default Rs. 50). Rate limit: 10 requests/minute.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": 50,\n  \"source\": \"app\"\n}"
+                }
+              },
+              "response": [
+                {
+                  "name": "201 Created",
+                  "status": "Created",
+                  "code": 201,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Redeem request sent. The amount will be paid to your active bank account after admin approval.\",\n  \"payout\": {\n    \"id\": 31,\n    \"partner_id\": 12,\n    \"partner_name\": \"Ravi Kumar\",\n    \"jobs\": 0,\n    \"earnings\": \"50.00\",\n    \"commission\": \"0.00\",\n    \"pending\": \"50.00\",\n    \"paid\": \"0.00\",\n    \"status\": \"Pending\",\n    \"metadata\": {\n      \"kind\": \"referral_redeem\",\n      \"source\": \"app\",\n      \"requested_at\": \"2026-10-22 15:20:00\",\n      \"wallet_reserved\": true,\n      \"wallet_reserved_transaction_id\": 318\n    },\n    \"payout_type\": \"Referral redeem\",\n    \"booking_no\": null,\n    \"paypal_status\": null,\n    \"paypal_transaction_id\": null,\n    \"paypal_error\": null\n  },\n  \"redeem\": {\n    \"available\": 0,\n    \"min_amount\": 50,\n    \"can_redeem\": false,\n    \"redeemed\": 0,\n    \"pending\": 50,\n    \"requests\": [\n      {\n        \"id\": 31,\n        \"amount\": 50,\n        \"status\": \"Pending\",\n        \"source\": \"app\",\n        \"requested_at\": \"2026-10-22 15:20:00\",\n        \"paid_at\": null\n      }\n    ]\n  }\n}"
+                },
+                {
+                  "name": "422 Below minimum",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Minimum redeem amount is Rs. 50.\",\n  \"errors\": {\n    \"amount\": [\n      \"Minimum redeem amount is Rs. 50.\"\n    ]\n  }\n}"
+                },
+                {
+                  "name": "422 More than available",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You can redeem up to Rs. 50.\",\n  \"errors\": {\n    \"amount\": [\n      \"You can redeem up to Rs. 50.\"\n    ]\n  }\n}"
+                },
+                {
+                  "name": "401 Missing / invalid token",
+                  "status": "Unauthorized",
+                  "code": 401,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"Unauthenticated.\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "Vendor Register KYC - with referral code",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{base_url}}/partners/register",
+                "description": "CHANGED: optional `referral_code` field (case-insensitive) added to the existing multipart registration request. All other fields/files are unchanged (see the main collection). Open the app/registration from the invite link and pre-fill the code from `ref`. Errors: unknown code, or the vendor using their own code (same phone, email or bank account).",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "name",
+                      "value": "Amit Yadav",
+                      "type": "text"
+                    },
+                    {
+                      "key": "phone",
+                      "value": "9988776655",
+                      "type": "text"
+                    },
+                    {
+                      "key": "email",
+                      "value": "amit@example.com",
+                      "type": "text"
+                    },
+                    {
+                      "key": "password",
+                      "value": "secret123",
+                      "type": "text"
+                    },
+                    {
+                      "key": "referral_code",
+                      "value": "KCCAB7Q",
+                      "type": "text",
+                      "description": "NEW - optional"
+                    },
+                    {
+                      "key": "...",
+                      "value": "other existing registration fields and document files",
+                      "type": "text",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "name": "201 Created",
+                  "status": "Created",
+                  "code": 201,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"KYC submitted successfully. Vendor login will open after super admin approval.\",\n  \"partner\": {\n    \"id\": 15,\n    \"name\": \"Amit Yadav\",\n    \"phone\": \"9988776655\",\n    \"kyc_status\": \"Pending\",\n    \"status\": \"Pending\",\n    \"referred_by_partner_id\": 12\n  }\n}"
+                },
+                {
+                  "name": "422 Invalid referral code",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"This referral code is not valid.\",\n  \"errors\": {\n    \"referral_code\": [\n      \"This referral code is not valid.\"\n    ]\n  }\n}"
+                },
+                {
+                  "name": "422 Own referral code",
+                  "status": "Unprocessable Content",
+                  "code": 422,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"message\": \"You cannot use your own referral code.\",\n  \"errors\": {\n    \"referral_code\": [\n      \"You cannot use your own referral code.\"\n    ]\n  }\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "6. Wallet & Payouts (new fields)",
+          "description": "New wallet transaction types and PayPal payout tracking fields.",
+          "item": [
+            {
+              "name": "Wallet Transactions - new types",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/wallet-transactions?wallet_type=Vendor&partner_id={{partner_id}}&per_page=100",
+                "description": "New `type` values: \"Referral Bonus\" (Credit), \"Referral Bonus Reversal\" (Debit, admin rejected), \"Referral Bonus Adjustment\" (Credit/Debit). PayPal vendor payments post \"Withdrawal Request\" (Debit) and, if PayPal fails, \"Withdrawal Reversal\" (Credit)."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"current_page\": 1,\n  \"data\": [\n    {\n      \"id\": 310,\n      \"transaction_no\": \"TXN-20261022-0310\",\n      \"wallet_type\": \"Vendor\",\n      \"partner_id\": 12,\n      \"direction\": \"Credit\",\n      \"type\": \"Referral Bonus\",\n      \"amount\": \"50.00\",\n      \"balance_after\": \"1290.00\",\n      \"status\": \"Posted\",\n      \"description\": \"Referral bonus for inviting Sunil Verma.\",\n      \"metadata\": {\n        \"referral_id\": 9\n      }\n    },\n    {\n      \"id\": 305,\n      \"transaction_no\": \"TXN-20261021-0305\",\n      \"wallet_type\": \"Vendor\",\n      \"partner_id\": 12,\n      \"direction\": \"Debit\",\n      \"type\": \"Withdrawal Request\",\n      \"amount\": \"639.20\",\n      \"balance_after\": \"1240.00\",\n      \"status\": \"Posted\",\n      \"description\": \"PayPal payout for BK-2026-00110.\",\n      \"metadata\": {\n        \"payout_id\": 27\n      }\n    }\n  ],\n  \"total\": 2\n}"
+                }
+              ]
+            },
+            {
+              "name": "Payouts - PayPal status fields",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{partner_token}}"
+                  }
+                ],
+                "url": "{{base_url}}/payouts?partner_id={{partner_id}}",
+                "description": "NEW fields on each payout: `payout_type` (Withdrawal, Referral redeem, PayPal job payment), `booking_no`, `paypal_status` (PENDING, NOT_CONFIGURED, PENDING_PAYPAL, UNCLAIMED, SUCCESS, FAILED), `paypal_transaction_id`, `paypal_error`. New `status` values: Processing (sent to PayPal, waiting), Failed (amount returned to wallet). Paid = money received."
+              },
+              "response": [
+                {
+                  "name": "200 OK",
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "{\n  \"current_page\": 1,\n  \"data\": [\n    {\n      \"id\": 27,\n      \"partner_id\": 12,\n      \"partner_name\": \"Ravi Kumar\",\n      \"jobs\": 1,\n      \"earnings\": \"639.20\",\n      \"commission\": \"159.80\",\n      \"pending\": \"639.20\",\n      \"paid\": \"0.00\",\n      \"status\": \"Processing\",\n      \"metadata\": {\n        \"kind\": \"paypal_vendor_payment\",\n        \"booking_id\": 110,\n        \"booking_no\": \"BK-2026-00110\",\n        \"paypal\": {\n          \"status\": \"PENDING_PAYPAL\",\n          \"batch_id\": \"5UXD2E8A7EBQJ\",\n          \"attempts\": 1,\n          \"sent_at\": \"2026-10-21 18:02:11\",\n          \"error\": null\n        }\n      },\n      \"payout_type\": \"PayPal job payment\",\n      \"booking_no\": \"BK-2026-00110\",\n      \"paypal_status\": \"PENDING_PAYPAL\",\n      \"paypal_transaction_id\": \"5UXD2E8A7EBQJ\",\n      \"paypal_error\": null\n    }\n  ],\n  \"total\": 1\n}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api/v1"
+    },
+    {
+      "key": "customer_token",
+      "value": ""
+    },
+    {
+      "key": "booking_id",
+      "value": "125"
+    },
+    {
+      "key": "frontend_url",
+      "value": "http://localhost:5173"
+    },
+    {
+      "key": "partner_token",
+      "value": ""
+    },
+    {
+      "key": "partner_id",
+      "value": "12"
+    },
+    {
+      "key": "vendor_job_id",
+      "value": "88"
+    }
+  ]
+}

@@ -27,7 +27,7 @@ class ServiceController extends CrudController
 
     public function store(Request $request)
     {
-        $data = $this->validatedData($request);
+        $data = $this->fillSortOrder($this->validatedData($request));
         $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['name']);
         $record = Service::create($data);
         $this->clearModelCache();

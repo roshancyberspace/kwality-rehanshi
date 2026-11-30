@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { getBookedLineItems, getExtraLineItems, getPendingExtraLineItems, getPendingExtraTotal } from '../../utils/bookingItems'
+import TaxFeesInfo from '../checkout/TaxFeesInfo'
 
 const trackingSteps = [
   { icon: 'check', key: 'placed', label: 'Booking Placed', statuses: ['Pending', 'Pending Approval'] },
@@ -143,25 +144,38 @@ function Icon({ name }) {
   )
 }
 
-function InfoTile({ helper, icon, label, tone = 'neutral', value }) {
+// image: optional photo (e.g. the professional's) shown instead of the icon; falls back to the icon if it fails to load.
+function InfoTile({ helper, icon, image = '', label, tone = 'neutral', value }) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const showImage = Boolean(image) && !imageFailed
   const tones = {
     emerald: 'border-[#67B529]/35 bg-[#EEF9E8] text-[#2F6412]',
     neutral: 'border-blue-100 bg-white text-[#003F86]',
   }
   const iconTones = {
-    emerald: 'bg-emerald-100 text-[#67B529]',
+    emerald: 'bg-emerald-100 text-[#3B7712]',
     neutral: 'bg-blue-50 text-blue-900',
   }
 
   return (
     <div className={`rounded-lg border px-3 py-2.5 shadow-sm ${tones[tone]}`}>
       <div className="flex items-center gap-2.5">
-        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${iconTones[tone]}`}>
-          <span className="scale-90"><Icon name={icon} /></span>
-        </span>
+        {showImage ? (
+          <img
+            alt={value || label}
+            className="h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-blue-100"
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+            src={image}
+          />
+        ) : (
+          <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${iconTones[tone]}`}>
+            <span className="scale-90"><Icon name={icon} /></span>
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold uppercase tracking-wider text-blue-700">{label}</p>
-          <p className={`truncate text-sm font-bold leading-snug ${tone === 'emerald' ? 'text-[#67B529]' : 'text-blue-900'}`}>
+          <p className={`truncate text-sm font-bold leading-snug ${tone === 'emerald' ? 'text-[#3B7712]' : 'text-blue-900'}`}>
             {value || 'Not available'}
           </p>
           {helper ? <p className="mt-0.5 line-clamp-1 text-xs font-medium text-blue-700/80">{helper}</p> : null}
@@ -256,14 +270,20 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
           <div className="min-w-0 w-full">
             {!isCancelledOrRejected ? (
               <div className="flex items-center justify-between gap-4">
-                <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${closedState ? closedState.tone : 'border-[#67B529]/35 bg-[#EEF9E8] text-[#67B529]'}`}>
+                <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${closedState ? closedState.tone : 'border-[#67B529]/35 bg-[#EEF9E8] text-[#3B7712]'}`}>
                   {status}
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
                   {status !== 'Completed' ? (
-                    <button aria-label="Contact technician" className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 text-[#003F86] hover:bg-blue-100 transition-colors" type="button">
-                      <span className="scale-[0.75]"><Icon name="phone" /></span>
-                    </button>
+                    booking?.partnerPhone ? (
+                      <a aria-label={`Call ${booking?.professional || 'professional'}`} className="flex h-7 w-7 items-center justify-center rounded-full bg-[#EEF9E8] text-[#3B7712] hover:bg-[#dff3d2] transition-colors" href={`tel:${String(booking.partnerPhone).replace(/[^\d+]/g, '')}`} title={`Call ${booking?.professional || 'professional'}`}>
+                        <span className="scale-[0.75]"><Icon name="phone" /></span>
+                      </a>
+                    ) : (
+                      <button aria-label="Professional number available after assignment" className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-full bg-slate-100 text-slate-400" disabled title="Number will be available once a professional is assigned" type="button">
+                        <span className="scale-[0.75]"><Icon name="phone" /></span>
+                      </button>
+                    )
                   ) : null}
                   <button className="flex h-7 items-center gap-1 rounded-full bg-rose-50 px-2.5 text-[11px] font-bold uppercase text-rose-600 hover:bg-rose-100 transition-colors" type="button">
                     <span className="scale-[0.8]"><Icon name="sos" /></span> SOS
@@ -309,7 +329,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
               {/* Desktop Horizontal Timeline */}
               <div className="relative mx-auto hidden max-w-5xl gap-4 md:grid md:grid-cols-6 md:gap-0">
                 <div className="absolute left-[8.333%] right-[8.333%] top-3.5 h-0.5 -translate-y-1/2 bg-blue-100">
-                  <div className="h-0.5 bg-[#67B529] transition-all duration-300" style={{ width: progressWidth }} />
+                  <div className="h-0.5 bg-[#3F7D17] transition-all duration-300" style={{ width: progressWidth }} />
                 </div>
                 {trackingSteps.map((step, index) => {
                   const isDone = index <= currentStep
@@ -320,13 +340,13 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
                     <div className="relative z-10 flex gap-2.5 md:grid md:min-w-0 md:justify-items-center md:px-1.5 md:text-center" key={step.label}>
                       <span
                         className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-neutral-50 text-xs font-semibold shadow-sm ${
-                          isCurrent ? 'border-amber-400 bg-amber-500 text-white' : isDone ? 'border-[#67B529] bg-[#67B529] text-white' : 'border-blue-200 bg-white text-blue-700'
+                          isCurrent ? 'border-amber-400 bg-amber-500 text-white' : isDone ? 'border-[#67B529] bg-[#3F7D17] text-white' : 'border-blue-200 bg-white text-blue-700'
                         }`}
                       >
                         <span className="scale-75"><Icon name={step.icon} /></span>
                       </span>
                       <div className="min-w-0">
-                        <p className={`mt-1 text-xs leading-tight ${isCurrent ? 'font-bold text-amber-700' : isDone ? 'font-bold text-[#67B529]' : 'font-semibold text-blue-700'}`}>
+                        <p className={`mt-1 text-xs leading-tight ${isCurrent ? 'font-bold text-amber-700' : isDone ? 'font-bold text-[#3B7712]' : 'font-semibold text-blue-700'}`}>
                           {step.label}
                         </p>
                         <p className="mt-0.5 text-xs font-medium text-blue-700/80">{stepTime || (isCurrent ? 'In Progress' : 'Upcoming')}</p>
@@ -345,7 +365,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
 
                 {/* Progress Track */}
                 <div
-                  className="absolute left-[16.66%] top-4 h-[2px] bg-[#67B529] transition-all duration-500"
+                  className="absolute left-[16.66%] top-4 h-[2px] bg-[#3F7D17] transition-all duration-500"
                   style={{ width: currentStep >= 2 ? '66.66%' : currentStep === 1 ? '33.33%' : '0%' }}
                 />
                 {currentStep >= 2 && (
@@ -355,7 +375,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
                 )}
                 {currentStep >= 3 && (
                   <div
-                    className="absolute right-[16.66%] top-[88px] h-[2px] bg-[#67B529] transition-all duration-500"
+                    className="absolute right-[16.66%] top-[88px] h-[2px] bg-[#3F7D17] transition-all duration-500"
                     style={{ width: currentStep >= 5 ? '66.66%' : currentStep === 4 ? '33.33%' : '0%' }}
                   />
                 )}
@@ -372,13 +392,13 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
                       <div className="relative flex flex-col items-center" key={step.label}>
                         <span
                           className={`grid h-8 w-8 shrink-0 place-items-center rounded-full border-[2px] border-white text-xs font-semibold shadow-sm ${
-                            isCurrent ? 'bg-amber-500 text-white shadow-amber-200' : isDone ? 'bg-[#67B529] text-white' : 'bg-slate-100 text-slate-300'
+                            isCurrent ? 'bg-amber-500 text-white shadow-amber-200' : isDone ? 'bg-[#3F7D17] text-white' : 'bg-slate-100 text-slate-300'
                           }`}
                         >
                           <span className="scale-75"><Icon name={step.icon} /></span>
                         </span>
                         <div className="absolute top-8 w-24 text-center mt-2 pointer-events-none">
-                          <p className={`text-[11px] leading-tight ${isCurrent ? 'font-black text-amber-600' : isDone ? 'font-bold text-[#67B529]' : 'font-semibold text-slate-400'}`}>
+                          <p className={`text-[11px] leading-tight ${isCurrent ? 'font-black text-amber-600' : isDone ? 'font-bold text-[#3B7712]' : 'font-semibold text-slate-400'}`}>
                             {step.label}
                           </p>
                           <p className="mt-0.5 text-[10px] font-bold text-slate-400">{stepTime || (isCurrent ? 'In Progress' : '')}</p>
@@ -395,7 +415,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <InfoTile helper="Share after professional reaches." icon="shield" label="Service OTP" tone="emerald" value={serviceOtp} />
-          <InfoTile helper="Assigned person for this booking." icon="user" label="Professional" value={closedState ? 'Not assigned' : booking?.professional} />
+          <InfoTile helper="Assigned person for this booking." icon="user" image={closedState ? '' : booking?.partnerPhoto} key={booking?.partnerPhoto || 'no-photo'} label="Professional" value={closedState ? 'Not assigned' : booking?.professional} />
         </div>
 
         <div>
@@ -405,7 +425,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
               <div className="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0" key={`${item.name}-${index}`}>
                 <div className="flex gap-3 items-center min-w-0">
                   <div className="h-10 w-10 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0 overflow-hidden">
-                     {item.image ? <img alt={item.name} src={item.image} className="w-full h-full object-cover" /> : (
+                     {item.image ? <img loading="lazy" decoding="async" alt={item.name} src={item.image} className="w-full h-full object-cover" /> : (
                        <svg className="w-5 h-5 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                        </svg>
@@ -450,7 +470,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
 
             <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <button
-                className="flex-1 rounded-lg bg-[#67B529] px-4 py-3 text-sm font-black text-white hover:bg-[#569822] disabled:opacity-60"
+                className="flex-1 rounded-lg bg-[#3F7D17] px-4 py-3 text-sm font-black text-white hover:bg-[#569822] disabled:opacity-60"
                 disabled={isExtraConsentLoading}
                 onClick={handleApproveExtras}
                 type="button"
@@ -482,12 +502,12 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
             </div>
             {serviceFee > 0 && (
               <div className="flex justify-between items-center">
-                <span>Service Fee</span>
+                <span><TaxFeesInfo amount={formatAmount(serviceFee)} /></span>
                 <span className="text-slate-800 font-semibold">Rs. {formatAmount(serviceFee)}</span>
               </div>
             )}
             {discount > 0 && (
-              <div className="flex justify-between items-center text-[#67B529]">
+              <div className="flex justify-between items-center text-[#3B7712]">
                 <span>Discount</span>
                 <span className="font-semibold">- Rs. {formatAmount(discount)}</span>
               </div>
@@ -550,7 +570,7 @@ function CurrentBookingCard({ alreadyReviewed = false, booking, onApproveExtraIt
                       <span className="text-2xl">★</span>
                   </button>
                 ))}
-                <span className="text-lg font-black text-[#67B529]">{reviewForm.rating} star</span>
+                <span className="text-lg font-black text-[#3B7712]">{reviewForm.rating} star</span>
               </div>
             </div>
             <textarea

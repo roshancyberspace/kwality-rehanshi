@@ -7,6 +7,7 @@ use App\Models\CustomerProfile;
 use App\Models\AdminNotification;
 use App\Models\CustomerWallet;
 use App\Models\Partner;
+use App\Models\Payment;
 use App\Models\ServicePackage;
 use App\Models\VendorJob;
 use App\Support\BookingAutoAssignmentManager;
@@ -75,10 +76,34 @@ class BookingController extends CrudController
 
     public function store(Request $request)
     {
-        $booking = DB::transaction(function () use ($request) {
-            $payload = $this->validatedData($request);
+        $booking = $this->placeCheckoutBooking($this->validatedData($request));
+
+        return response()->json($this->presentBooking($booking), 201);
+    }
+
+    /**
+     * Validates a checkout request without creating anything. Used before opening an
+     * online payment so the amount/cart is checked before the customer is charged.
+     */
+    public function validatedCheckoutPayload(Request $request): array
+    {
+        $payload = $this->validatedData($request);
+
+        return $this->validateCheckoutPayload($payload);
+    }
+
+    /**
+     * Creates a checkout booking and fires all notifications. Shared by the public
+     * store endpoint and the Razorpay webhook / payment-intent fulfilment.
+     * $validateCheckout = false is only for payloads already validated and paid for.
+     */
+    public function placeCheckoutBooking(array $payload, bool $validateCheckout = true): Booking
+    {
+        $booking = DB::transaction(function () use ($payload, $validateCheckout) {
             $payload['booking_no'] = $this->safeBookingNo($payload['booking_no'] ?? null);
-            $this->validateCheckoutPayload($payload);
+            if ($validateCheckout) {
+                $payload = $this->validateCheckoutPayload($payload);
+            }
 
             $normalizedItems = $this->normalizeBookingCartItems($payload['metadata']['items'] ?? []);
             if (! empty($normalizedItems)) {
@@ -163,9 +188,7 @@ class BookingController extends CrudController
 
         $mailer = app(BookingCustomerMailer::class);
         $mailer->sendBookingConfirmation($booking);
-        if ($serviceOtp = data_get($booking->metadata, 'service_otp')) {
-            app(\App\Support\SmsService::class)->sendOtp($booking->customer_phone, (string) $serviceOtp);
-        }
+        // Service OTP is no longer sent by SMS when a booking is placed; the customer still sees it in the app/email.
         $mailer->sendPaymentReceipt($booking);
         if (app(BookingAutoAssignmentManager::class)->autoApprove() && $booking->status === 'Accepted') {
             $mailer->sendStatusUpdate($booking, 'Pending Approval');
@@ -173,7 +196,12 @@ class BookingController extends CrudController
         app(\App\Support\PushNotificationService::class)->sendBookingConfirmed($booking);
         app(BookingAutoAssignmentManager::class)->scheduleIfEnabled($booking);
 
-        return response()->json($this->presentBooking($booking), 201);
+        return $booking;
+    }
+
+    public function presentCheckoutBooking(Booking $booking): array
+    {
+        return $this->presentBooking($booking->loadMissing($this->with));
     }
 
     public function update(Request $request, int|string $id)
@@ -413,10 +441,13 @@ class BookingController extends CrudController
         ]);
 
         $partner = Partner::findOrFail($data['partner_id']);
-        $record = app(BookingAutoAssignmentManager::class)
-            ->assignPartner($booking, $partner);
+        $manager = app(BookingAutoAssignmentManager::class);
+        $record = $manager->assignPartner($booking, $partner);
 
-        return response()->json($record);
+        // The booking plus "push": whether the vendor's phone was notified (sent / skipped / failed and why).
+        return response()->json(array_merge($record->toArray(), [
+            'push' => $manager->lastPushResult(),
+        ]));
     }
 
     public function approveExtraItems(Request $request, Booking $booking)
@@ -499,22 +530,34 @@ class BookingController extends CrudController
         return response()->json($record);
     }
 
-    private function nextBookingNo(): string
+    /**
+     * A booking number is free only when no booking uses it and no payment row still carries it: payments of a
+     * deleted booking stay behind (booking_id set to null) with "PAY-<booking_no>", which is unique.
+     */
+    private function isBookingNoAvailable(string $bookingNo): bool
     {
-        return 'HC-' . now()->format('ymd') . '-' . str_pad((string) ((Booking::query()->max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+        return ! Booking::where('booking_no', $bookingNo)->exists()
+            && ! Payment::where('payment_no', 'PAY-'.$bookingNo)->exists();
     }
 
     private function safeBookingNo(?string $requestedBookingNo = null): string
     {
-        if ($requestedBookingNo && ! Booking::where('booking_no', $requestedBookingNo)->exists()) {
+        if ($requestedBookingNo && $this->isBookingNoAvailable($requestedBookingNo)) {
             return $requestedBookingNo;
         }
 
-        do {
-            $bookingNo = $this->nextBookingNo();
-        } while (Booking::where('booking_no', $bookingNo)->exists());
+        // Numbered from the highest booking id; deleted bookings can make that number already taken, so step past it.
+        $prefix = 'HC-'.now()->format('ymd').'-';
+        $next = (int) (Booking::query()->max('id') ?? 0) + 1;
 
-        return $bookingNo;
+        for ($attempt = 0; $attempt < 1000; $attempt++, $next++) {
+            $bookingNo = $prefix.str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+            if ($this->isBookingNoAvailable($bookingNo)) {
+                return $bookingNo;
+            }
+        }
+
+        return $prefix.now()->format('His').random_int(100, 999);
     }
 
     private function createBookingWithUniqueNumber(array $payload): Booking
@@ -542,12 +585,14 @@ class BookingController extends CrudController
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['required', 'integer'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
+            'items.*.builder' => ['nullable', 'array'],
             'coupon_code' => ['nullable', 'string'],
             'customer_id' => ['nullable', 'integer'],
             'use_wallet' => ['nullable', 'boolean'],
         ]);
 
         $subtotal = 0;
+        $serviceIds = [];
         $validatedItems = [];
         foreach ($data['items'] as $item) {
             $package = ServicePackage::find($item['id']);
@@ -555,7 +600,9 @@ class BookingController extends CrudController
                 return response()->json(['message' => "Item with ID {$item['id']} not found."], 422);
             }
 
-            $price = (float) $package->price;
+            $serviceIds[] = (int) $package->service_id;
+            $line = app(\App\Support\PackageBuilder::class)->linePrice($package, $item);
+            $price = (float) $line['price'];
             $quantity = $item['quantity'];
             $itemTotal = $price * $quantity;
             $subtotal += $itemTotal;
@@ -566,10 +613,12 @@ class BookingController extends CrudController
                 'price' => $price,
                 'quantity' => $quantity,
                 'total' => $itemTotal,
+                'builder_lines' => $line['builder']['lines'] ?? null,
+                'builder_picks' => $line['builder']['picks'] ?? null,
             ];
         }
 
-        $serviceFee = $subtotal > 0 ? 49 : 0;
+        $serviceFee = app(\App\Support\ServiceFeeCalculator::class)->calculate((float) $subtotal, $serviceIds);
         $discount = 0;
         $couponPayload = null;
 
@@ -600,6 +649,7 @@ class BookingController extends CrudController
         return response()->json([
             'subtotal' => $subtotal,
             'service_fee' => $serviceFee,
+            'service_fee_label' => app(\App\Support\ServiceFeeCalculator::class)->settings()['label'],
             'tax' => $serviceFee,
             'discount' => $discount,
             'coupon' => $couponPayload,
@@ -614,14 +664,19 @@ class BookingController extends CrudController
         return app(CouponDiscountResolver::class)->resolve($code, $subtotal, $items);
     }
 
-    private function validateCheckoutPayload(array $payload): void
+    /**
+     * Validates the cart/amount against server pricing and returns the payload to use. The returned payload
+     * can differ from the input only when an older app build added a legacy service fee that the current
+     * fee rules no longer charge (see below): the amount is then corrected to the server price.
+     */
+    private function validateCheckoutPayload(array $payload): array
     {
         $metadata = $payload['metadata'] ?? [];
         $items = $metadata['items'] ?? [];
 
         if (! is_array($items) || count($items) === 0) {
             if (! isset($metadata['customer_id'])) {
-                return;
+                return $payload;
             }
 
             throw ValidationException::withMessages([
@@ -630,6 +685,7 @@ class BookingController extends CrudController
         }
 
         $subtotal = 0;
+        $serviceIds = [];
 
         foreach ($items as $index => $item) {
             $packageId = $item['id'] ?? null;
@@ -649,7 +705,9 @@ class BookingController extends CrudController
                 ]);
             }
 
-            $subtotal += round((float) $package->price * $quantity, 2);
+            $serviceIds[] = (int) $package->service_id;
+            $linePrice = app(\App\Support\PackageBuilder::class)->linePrice($package, is_array($item) ? $item : [])['price'];
+            $subtotal += round((float) $linePrice * $quantity, 2);
         }
 
         $discount = round((float) data_get($metadata, 'coupon.discount', 0), 2);
@@ -660,6 +718,7 @@ class BookingController extends CrudController
                 ->map(fn ($item) => [
                     'id' => (int) ($item['id'] ?? 0),
                     'quantity' => max(1, (int) ($item['quantity'] ?? 1)),
+                    'builder' => is_array($item['builder'] ?? null) ? $item['builder'] : null,
                 ])
                 ->filter(fn ($item) => $item['id'] > 0)
                 ->values()
@@ -679,14 +738,47 @@ class BookingController extends CrudController
             $discount = $resolvedDiscount;
         }
 
-        $serviceFee = round((float) ($metadata['service_fee'] ?? ($subtotal > 0 ? 49 : 0)), 2);
+        // Always priced server-side from the admin Service Fee settings, never from the client.
+        $serviceFee = app(\App\Support\ServiceFeeCalculator::class)->calculate((float) $subtotal, $serviceIds);
         $tipAmount = round((float) ($payload['tip_amount'] ?? $metadata['tip_amount'] ?? 0), 2);
         $expectedAmount = max(0, round($subtotal + $serviceFee + $tipAmount - $discount, 2));
         $requestedAmount = round((float) ($payload['amount'] ?? 0), 2);
 
+        // Older app builds still add the flat/percentage service fee on every cart. The server now charges it only
+        // for matching services under the free-above limit, so the app total can be higher by exactly that legacy
+        // fee. Instead of failing the booking, use the correct server price (the customer pays less, never more).
+        if ($serviceFee <= 0
+            && $discount >= 0 && $discount <= $subtotal
+            && abs($expectedAmount - $requestedAmount) > 0.01
+            && (string) ($payload['payment_status'] ?? 'Pending') !== 'Paid') {
+            $legacyFee = $this->legacyServiceFee((float) $subtotal);
+
+            if ($legacyFee > 0 && abs(($requestedAmount - $expectedAmount) - $legacyFee) <= 0.01) {
+                \Illuminate\Support\Facades\Log::info('Checkout amount corrected: legacy service fee removed', [
+                    'requested' => $requestedAmount,
+                    'corrected' => $expectedAmount,
+                    'legacy_fee' => $legacyFee,
+                ]);
+
+                $payload['amount'] = $expectedAmount;
+                $payload['metadata'] = [...($payload['metadata'] ?? []), 'service_fee' => 0, 'tax' => 0];
+                $requestedAmount = $expectedAmount;
+            }
+        }
+
         if ($discount < 0 || $discount > $subtotal || abs($expectedAmount - $requestedAmount) > 0.01) {
+            \Illuminate\Support\Facades\Log::warning('Checkout amount mismatch', [
+                'expected' => $expectedAmount,
+                'requested' => $requestedAmount,
+                'subtotal' => $subtotal,
+                'service_fee' => $serviceFee,
+                'tip' => $tipAmount,
+                'discount' => $discount,
+                'items' => collect($items)->map(fn ($item) => [$item['id'] ?? null, $item['quantity'] ?? null])->all(),
+            ]);
+
             throw ValidationException::withMessages([
-                'amount' => 'Checkout amount does not match the cart value.',
+                'amount' => "Checkout amount does not match the cart value (cart total is Rs. {$expectedAmount}, received Rs. {$requestedAmount}). Please refresh the page and try again.",
             ]);
         }
 
@@ -706,6 +798,31 @@ class BookingController extends CrudController
                 'payment_status' => 'Invalid payment status for checkout.',
             ]);
         }
+
+        return $payload;
+    }
+
+    /**
+     * The fee an older app build adds to every cart: the configured flat amount, or the percentage (with cap).
+     */
+    private function legacyServiceFee(float $subtotal): float
+    {
+        $config = app(\App\Support\ServiceFeeCalculator::class)->settings();
+
+        if ((string) ($config['enabled'] ?? '0') !== '1') {
+            return 0.0;
+        }
+
+        $amount = max(0, (float) ($config['amount'] ?? 0));
+
+        if (($config['fee_type'] ?? 'flat') === 'percentage') {
+            $fee = $subtotal * $amount / 100;
+            $maxFee = max(0, (float) ($config['max_fee'] ?? 0));
+
+            return round($maxFee > 0 ? min($fee, $maxFee) : $fee, 2);
+        }
+
+        return round($amount, 2);
     }
 
     private function appendTimeline(Booking $booking, string $entry): array
@@ -730,7 +847,8 @@ class BookingController extends CrudController
                 continue;
             }
 
-            $price = round((float) $package->price, 2);
+            $line = app(\App\Support\PackageBuilder::class)->linePrice($package, $item);
+            $price = round((float) $line['price'], 2);
             $image = $package->image ?: $package->service?->image;
 
             $normalized[] = [
@@ -742,6 +860,14 @@ class BookingController extends CrudController
                 'lineTotal' => round($price * $quantity, 2),
                 'service_id' => $package->service_id,
                 'image' => $image,
+                // What the customer picked in "Make your own package" (shown to admin, vendor and on the invoice).
+                ...($line['builder'] ? [
+                    'builder' => $line['builder']['selections'],
+                    'builder_lines' => $line['builder']['lines'],
+                    'builder_picks' => $line['builder']['picks'],
+                    'builder_summary' => $line['builder']['summary'],
+                    'original_price' => $line['builder']['original_price'],
+                ] : []),
             ];
         }
 
@@ -753,6 +879,13 @@ class BookingController extends CrudController
         $data = is_array($booking) ? $booking : $booking->toArray();
         $metadata = $data['metadata'] ?? [];
         $data['metadata'] = app(BookingMetadataEnricher::class)->enrich(is_array($metadata) ? $metadata : []);
+
+        // Additive: assigned professional's photo for the customer app's booking screen (active bookings only).
+        $partnerId = isset($data['partner_id']) ? (int) $data['partner_id'] : null;
+        $partner = \App\Support\BookingPartnerPhoto::isVisible($partnerId, $data['status'] ?? null)
+            ? \App\Models\Partner::query()->find($partnerId, ['id', 'metadata', 'documents'])
+            : null;
+        $data += \App\Support\BookingPartnerPhoto::fields($partner);
 
         return $data;
     }

@@ -1,17 +1,89 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:ital,opsz,wght@0,6..12,200..1000;1,6..12,200..1000&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <title>Kwality Care | Home Service</title>
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#003F86" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="application-name" content="KwalityCare" />
+    <meta name="apple-mobile-web-app-title" content="KwalityCare" />
+    <meta name="geo.region" content="IN-UP" />
+    <meta name="geo.placename" content="Lucknow" />
+    <!-- API + uploaded images live on the backend origin: open that connection before the app boots. -->
+    <!-- Two connections on purpose: the API fetch is CORS (crossorigin), images are not. -->
+    <link rel="preconnect" href="%VITE_BACKEND_BASE_URL%" crossorigin />
+    <link rel="preconnect" href="%VITE_BACKEND_BASE_URL%" />
+    <!-- Desktop LCP element (navbar logo); mobile hides it, so only preload it on large screens. -->
+    <link rel="preload" as="image" href="/logo2.webp" type="image/webp" media="(min-width: 1024px)" fetchpriority="high" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Fonts load without blocking the first paint; only the weights the UI uses. -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400..900&family=Outfit:wght@500..800&display=swap" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400..900&family=Outfit:wght@500..800&display=swap" /></noscript>
+    <!-- seo:start -->
+    <title>Home Services in Lucknow – Salon, AC, Cleaning | KwalityCare</title>
+    <meta name="description" content="Book verified professionals in Lucknow for salon at home, AC service, cleaning, appliance repair, electrician, plumber, pest control and more. Upfront prices, doorstep service." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://kwalitycare.in/" />
+    <meta property="og:site_name" content="KwalityCare" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Home Services in Lucknow – Salon, AC, Cleaning | KwalityCare" />
+    <meta property="og:description" content="Book verified professionals in Lucknow for salon at home, AC service, cleaning, appliance repair, electrician, plumber, pest control and more." />
+    <meta property="og:url" content="https://kwalitycare.in/" />
+    <meta property="og:image" content="https://kwalitycare.in/og-image.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Home Services in Lucknow – Salon, AC, Cleaning | KwalityCare" />
+    <meta name="twitter:description" content="Book verified professionals in Lucknow for salon at home, AC service, cleaning, appliance repair and more." />
+    <meta name="twitter:image" content="https://kwalitycare.in/og-image.jpg" />
+    <!-- seo:end -->
   </head>
   <body>
     <div id="root"></div>
+    <!-- seo-body:start --><!-- seo-body:end -->
+    <script>
+      // Start loading the service catalogue while the app bundle downloads; frontendApi.content() uses it once.
+      window.__KC_CONTENT__ = fetch('%VITE_API_BASE_URL%/frontend-content?lite=1', { headers: { Accept: 'application/json' } })
+        .then(function (response) { return response.ok ? response.json() : null })
+        .catch(function () { return null })
+    </script>
+    <script>
+      // Self-heal: a page (e.g. an old SEO snapshot) can point at /assets/index-<hash>.js from a previous deploy.
+      // The server then answers with HTML, the module fails and the screen stays blank. When that happens, read the
+      // current home page, take its entry script/CSS and load those instead.
+      window.addEventListener('error', function (event) {
+        var el = event.target
+        if (!el || el.tagName !== 'SCRIPT' || el.type !== 'module' || String(el.src).indexOf('/assets/') === -1 || window.__KC_HEALED__) return
+        window.__KC_HEALED__ = true
+        fetch('/index.html?fresh=' + Date.now(), { cache: 'no-store' })
+          .then(function (response) { return response.text() })
+          .then(function (html) {
+            var doc = new DOMParser().parseFromString(html, 'text/html')
+            doc.querySelectorAll('link[rel="stylesheet"][href*="/assets/"], link[rel="modulepreload"], style[data-inline]').forEach(function (node) {
+              if (node.tagName === 'STYLE') {
+                document.head.appendChild(document.importNode(node, true))
+                return
+              }
+              var link = document.createElement('link')
+              link.rel = node.getAttribute('rel')
+              link.href = node.getAttribute('href')
+              if (link.rel === 'modulepreload') link.crossOrigin = ''
+              document.head.appendChild(link)
+            })
+            var entry = doc.querySelector('script[type="module"][src*="/assets/"]')
+            if (!entry) return
+            var script = document.createElement('script')
+            script.type = 'module'
+            script.src = entry.getAttribute('src')
+            document.body.appendChild(script)
+          })
+          .catch(function () {})
+      }, true)
+    </script>
     <script type="module" src="/src/main.jsx"></script>
-    <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCZbeg8TWhTD77OTlKB8XV2V7j8lc8UCgU&libraries=places"></script>
   </body>
 </html>

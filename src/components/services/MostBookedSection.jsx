@@ -1,3 +1,4 @@
+import { thumbImg } from '../../utils/thumbnails'
 function MostBookedSection({ onServiceSelect, services = [] }) {
   const items = services.filter((service) => service?.status !== 'Inactive').slice(0, 8)
 
@@ -30,7 +31,7 @@ function MostBookedSection({ onServiceSelect, services = [] }) {
             <div>
               <div className="mb-3 flex aspect-16/10 w-full items-center justify-center overflow-hidden rounded-lg bg-slate-50 p-1.5">
                 {item.image ? (
-                  <img alt={item.name} className="h-full w-full rounded-md object-cover" src={item.image} />
+                  <img loading="lazy" decoding="async" alt={item.name} className="h-full w-full rounded-md object-cover" src={item.image} {...thumbImg(item.image, 240)} />
                 ) : (
                   <span className="text-xs font-semibold text-slate-400">No image</span>
                 )}

@@ -87,8 +87,8 @@ function NotificationReportModal({ isResending, onClose, onResend, report }) {
         {/* Deliveries Table with Scroll */}
         <div>
           <p className="mb-1.5 text-xs font-bold text-slate-700">Delivery Recipients ({deliveries.length})</p>
-          <div className="max-h-52 overflow-y-auto no-scrollbar rounded-xl border border-slate-200 bg-white shadow-2xs">
-            <table className="min-w-full text-left text-xs">
+          <div className="max-h-52 overflow-auto no-scrollbar rounded-xl border border-slate-200 bg-white shadow-2xs">
+            <table className="min-w-full whitespace-nowrap text-left text-xs">
               <thead className="sticky top-0 bg-slate-50 font-black text-slate-600 shadow-2xs">
                 <tr>
                   <th className="px-3 py-2">Recipient</th>

@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import BillSummary from '../../components/checkout/BillSummary'
 import ServiceSlotPayment from '../../components/checkout/ServiceSlotPayment'
 import SlotSelectionModal from '../../components/checkout/SlotSelectionModal'
 import Footer from '../../components/layout/Footer'
 import Navbar from '../../components/layout/Navbar'
 import { getDisplayCart } from '../../components/services/ServiceCartUtils'
+import { clearChatbotCheckout, findChatbotAddress, readChatbotCheckout } from '../../utils/chatbotCheckout'
 import { frontendApi } from '../../services/frontendApi'
 import { useCheckoutPricing } from '../../hooks/useCheckoutPricing'
+import { useGooglePlaces } from '../../hooks/useGooglePlaces'
 
 const toDateValue = (date) => {
   const year = date.getFullYear()
@@ -36,6 +38,8 @@ const compactCartItem = (item) => ({
   price: money(item.price),
   quantity: Number(item.quantity || 0),
   service_id: item.service_id,
+  // "Make your own package": the server re-prices the build from these picks.
+  ...(item.builderSelections ? { builder: item.builderSelections } : {}),
 })
 
 const readBrowserLocation = () => new Promise((resolve, reject) => {
@@ -64,6 +68,9 @@ const formatLocation = (location) => {
   return `${Number(location.latitude).toFixed(6)}, ${Number(location.longitude).toFixed(6)}`
 }
 
+// Lucknow / Lucknaw / Luknow / Lakhnau / Lakhnow ... and the Hindi spelling.
+const LUCKNOW_NAME_PATTERN = /lu[ck]*n[ao][uw]|la[ck]*h?n[ao][uw]|लखन/
+
 function CheckoutPage({
   appSettings,
   cart,
@@ -81,6 +88,7 @@ function CheckoutPage({
   onOpenCart,
   onOpenProfile,
   onPlaceBooking,
+  onRefreshSavedAddresses,
   onRequireLogin,
   onSearchSuggestionSelect,
   savedAddresses,
@@ -93,8 +101,15 @@ function CheckoutPage({
   const [couponMessageType, setCouponMessageType] = useState('')
   const [showCouponSuccess, setShowCouponSuccess] = useState(false)
   const [isPlacingBooking, setIsPlacingBooking] = useState(false)
+  const isBookingPlacedRef = useRef(false)
+  const paymentSectionRef = useRef(null)
+  const gstSectionRef = useRef(null)
+  const gstinInputRef = useRef(null)
+  const companyInputRef = useRef(null)
+  const [highlightKey, setHighlightKey] = useState('')
   const [paymentMode, setPaymentMode] = useState('cod')
-  const [wallet, setWallet] = useState(null)
+  // Last known balance shows instantly; a fresh one is loaded below.
+  const [wallet, setWallet] = useState(() => frontendApi.peekCustomerWallet(currentUser?.id))
   const [walletMessage, setWalletMessage] = useState('')
   const [selectedAddressId, setSelectedAddressId] = useState(() => {
     return localStorage.getItem('rehanshi_selected_address_id') || 'new'
@@ -184,7 +199,8 @@ function CheckoutPage({
   const effectivePaymentMode = enabledPaymentMethods.some((method) => method.key === paymentMode)
     ? paymentMode
     : enabledPaymentMethods[0]?.key || paymentMode
-  const selectedSavedAddress = savedAddresses.find((savedAddress) => savedAddress.id === selectedAddressId) || savedAddresses[0]
+  // Ids can be a number (from the API) or a string (from storage); compare as text so the right address is always found.
+  const selectedSavedAddress = savedAddresses.find((savedAddress) => String(savedAddress.id) === String(selectedAddressId)) || savedAddresses[0]
   const shouldShowNewAddressForm = isLoggedIn && (showNewAddressForm || savedAddresses.length === 0)
   const serviceAddress = shouldShowNewAddressForm ? address : selectedSavedAddress || address
   const displayCart = getDisplayCart(cart)
@@ -209,14 +225,51 @@ function CheckoutPage({
     [coupons],
   )
   const walletBalance = money(wallet?.balance)
+  const isWalletKnown = wallet != null
   const isWalletPayment = /wallet/i.test(String(effectivePaymentMode || ''))
   const isGatewayPayment = gatewayPaymentMethods.includes(effectivePaymentMode)
   const isRazorpayPayment = effectivePaymentMode === 'razorpay'
-  const hasEnoughWalletBalance = !isWalletPayment || walletBalance >= totalAmountToPay
+  const hasEnoughWalletBalance = !isWalletPayment || (isWalletKnown && walletBalance >= totalAmountToPay)
   const insufficientWalletMessage = 'Insufficient balance'
-  const isServiceCityLucknow = serviceAddress.city.trim().toLowerCase() === 'lucknow'
+  // Serviceable when Google Maps says the address pin is in Lucknow (reverse geocoding of its saved location).
+  // If there is no pin or Google cannot answer, a Lucknow-district pincode (226xxx/227xxx) or "Lucknow" written in the
+  // address (any case, misspellings such as Lakhnau, or Hindi) is enough.
+  const { isReady: isMapsReady, reverseGeocode } = useGooglePlaces()
+  const serviceLocation = getAddressLocation(serviceAddress)
+  const serviceLat = Number(serviceLocation?.latitude ?? serviceLocation?.lat)
+  const serviceLng = Number(serviceLocation?.longitude ?? serviceLocation?.lng)
+  const geoKey = Number.isFinite(serviceLat) && Number.isFinite(serviceLng) && (serviceLat || serviceLng)
+    ? `${serviceLat.toFixed(4)},${serviceLng.toFixed(4)}`
+    : ''
+  const [geoLucknow, setGeoLucknow] = useState({})
+
+  useEffect(() => {
+    if (!geoKey || !isMapsReady || geoLucknow[geoKey] !== undefined) return undefined
+    let cancelled = false
+    reverseGeocode(serviceLat, serviceLng).then((result) => {
+      const components = result?.raw?.address_components
+      if (cancelled || !components) return
+      const inLucknow = components.some((component) => (
+        LUCKNOW_NAME_PATTERN.test(`${component.long_name} ${component.short_name}`.toLowerCase())
+        || ((component.types || []).includes('postal_code') && /^22[67]\d{3}$/.test(component.long_name))
+      ))
+      setGeoLucknow((current) => ({ ...current, [geoKey]: inLucknow }))
+    }).catch(() => {})
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geoKey, isMapsReady])
+
+  const servicePincode = String(serviceAddress?.pincode || '').replace(/\D/g, '')
+  const serviceAddressText = [serviceAddress?.city, serviceAddress?.street, serviceAddress?.flat, serviceAddress?.state, serviceAddress?.district]
+    .filter(Boolean)
+    .join(' ')
+    .normalize('NFC')
+    .toLowerCase()
+  const isServiceCityLucknow = geoLucknow[geoKey] === true
+    || /^22[67]\d{3}$/.test(servicePincode)
+    || LUCKNOW_NAME_PATTERN.test(serviceAddressText)
   const isBrowserOutsideLucknow = locationLabel && !locationLabel.toLowerCase().includes('lucknow')
-  const hasServiceAddress = isLoggedIn && (selectedSavedAddress || (showNewAddressForm && address.flat && address.street && address.contactName && address.mobile))
+  const hasServiceAddress = Boolean(isLoggedIn && selectedSavedAddress)
   
   // GST validation
   const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i
@@ -226,6 +279,78 @@ function CheckoutPage({
   // Wallet insufficient only blocks booking when Wallet is selected; COD / UPI stay enabled
   const canPlaceBooking = canProceedToPayment && checkoutStep === 'payment' && hasEnoughWalletBalance && !isPlacingBooking
 
+  const focusSection = (key, ref, inputRef) => {
+    ref?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightKey(key)
+    window.setTimeout(() => {
+      inputRef?.current?.focus({ preventScroll: true })
+    }, 350)
+    window.setTimeout(() => setHighlightKey((current) => (current === key ? '' : current)), 2500)
+  }
+
+  const goToCart = () => {
+    if (onOpenCart) {
+      onOpenCart()
+    } else {
+      window.history.pushState({}, '', '/cart')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }
+  }
+
+  // Address picking/adding lives in the cart page modal; come back here after saving.
+  const goToCartToAddAddress = () => {
+    try {
+      window.sessionStorage.setItem('rehanshi_open_address_modal', '1')
+      window.sessionStorage.setItem('rehanshi_return_to_checkout', '1')
+    } catch {
+      // flags are a convenience only
+    }
+    goToCart()
+  }
+
+  // First thing that stops the booking, with the place to fix it.
+  const blocker = (() => {
+    if (!isLoggedIn || isPlacingBooking) return null
+    if (displayCart.length === 0) {
+      return { actionLabel: 'Open cart', message: 'Your cart is empty. Add a service to continue.', run: goToCart }
+    }
+    if (!hasServiceAddress) {
+      return {
+        actionLabel: 'Add address',
+        message: 'Please add an address to proceed.',
+        run: () => goToCartToAddAddress(),
+      }
+    }
+    if (!isServiceCityLucknow) {
+      return {
+        actionLabel: 'Change address',
+        message: 'Service is currently available only in Lucknow. Choose or add an address in Lucknow.',
+        run: () => goToCartToAddAddress(),
+      }
+    }
+    if (!slot) {
+      return { actionLabel: 'Choose slot', message: 'Select a service time slot to continue.', run: () => setIsSlotModalOpen(true) }
+    }
+    if (!isGstValid) {
+      const missingCompany = !companyName.trim()
+      return {
+        actionLabel: 'Fix GST details',
+        message: missingCompany
+          ? 'Enter your company name for the GST invoice.'
+          : 'Enter a valid 15-character GSTIN, or untick "I have GST".',
+        run: () => focusSection('gst', gstSectionRef, missingCompany ? companyInputRef : gstinInputRef),
+      }
+    }
+    if (!hasEnoughWalletBalance) {
+      return {
+        actionLabel: 'Change payment',
+        message: isWalletKnown ? 'Wallet balance is too low. Choose another payment method.' : 'Loading your wallet balance…',
+        run: () => focusSection('payment', paymentSectionRef),
+      }
+    }
+    return null
+  })()
+
   useEffect(() => {
     if (!isLoggedIn) {
        onRequireLogin?.()
@@ -233,11 +358,15 @@ function CheckoutPage({
   }, [isLoggedIn, onRequireLogin])
 
   useEffect(() => {
-    if (displayCart.length === 0) {
-       window.history.pushState({}, '', '/cart')
-       window.dispatchEvent(new PopStateEvent('popstate'))
+    if (displayCart.length === 0 && !isBookingPlacedRef.current && !isPlacingBooking) {
+      if (onOpenCart) {
+        onOpenCart()
+      } else {
+        window.history.pushState({}, '', '/cart')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
     }
-  }, [displayCart.length])
+  }, [displayCart.length, isPlacingBooking, onOpenCart])
 
   useEffect(() => {
     setCheckoutError('')
@@ -260,6 +389,47 @@ function CheckoutPage({
     localStorage.setItem('rehanshi_selected_address_id', String(defaultId))
   }, [savedAddresses, selectedAddressId])
 
+  // Booking started in the AI chatbot: once logged in, select (or save) the address the customer gave the bot.
+  // The bot's slot is already in the slot picker storage and its phone/name were used for the OTP login.
+  const chatbotPrefillRef = useRef(readChatbotCheckout())
+  useEffect(() => {
+    const prefill = chatbotPrefillRef.current
+    if (!prefill || !isLoggedIn || !currentUser?.id) return undefined
+    chatbotPrefillRef.current = null
+    clearChatbotCheckout()
+    let ignore = false
+
+    const applyChatbotAddress = async () => {
+      const botAddress = prefill.address || {}
+      // Re-read the list first so a fresh login never saves the same address twice.
+      const addresses = (await onRefreshSavedAddresses?.().catch(() => null)) || savedAddresses
+      let match = findChatbotAddress(addresses, botAddress)
+      if (!match && botAddress.flat) {
+        match = await onAddSavedAddress?.({
+          city: botAddress.city || 'Lucknow',
+          contactName: prefill.name || currentUser?.name || '',
+          flat: botAddress.flat,
+          label: botAddress.label || 'Home',
+          location: botAddress.location || null,
+          mobile: prefill.phone || currentUser?.phone || '',
+          pincode: botAddress.pincode || '',
+          state: botAddress.state || 'Uttar Pradesh',
+          street: botAddress.street || '',
+        })
+      }
+      if (ignore || !match?.id) return
+      setSelectedAddressId(match.id)
+      localStorage.setItem('rehanshi_selected_address_id', String(match.id))
+      setShowNewAddressForm(false)
+    }
+
+    applyChatbotAddress().catch(() => {
+      // The customer can still pick or add the address on this page.
+    })
+    return () => { ignore = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn, currentUser?.id])
+
   useEffect(() => {
     let ignore = false
 
@@ -277,8 +447,8 @@ function CheckoutPage({
       })
       .catch(() => {
         if (ignore) return
-        setWallet(null)
-        setWalletMessage('Wallet balance could not be loaded.')
+        // Keep the last known balance if there is one; say it could not be refreshed.
+        setWalletMessage('Wallet balance could not be loaded. Please refresh the page.')
       })
 
     return () => {
@@ -297,7 +467,8 @@ function CheckoutPage({
     )
 
     // Wallet check only applies when Wallet is the selected method
-    if (!isWalletPayment) {
+    // Not decided while the balance is still loading.
+    if (!isWalletPayment || !isWalletKnown) {
       setCheckoutError(clearInsufficientWalletError)
       return undefined
     }
@@ -309,7 +480,7 @@ function CheckoutPage({
 
     setCheckoutError(clearInsufficientWalletError)
     return undefined
-  }, [checkoutStep, hasEnoughWalletBalance, insufficientWalletMessage, isWalletPayment])
+  }, [checkoutStep, hasEnoughWalletBalance, insufficientWalletMessage, isWalletKnown, isWalletPayment])
 
   const handlePaymentModeChange = (mode) => {
     setPaymentMode(mode)
@@ -323,7 +494,7 @@ function CheckoutPage({
       ))
       return
     }
-    if (walletBalance < totalAmountToPay) {
+    if (isWalletKnown && walletBalance < totalAmountToPay) {
       setCheckoutError(insufficientWalletMessage)
     }
   }
@@ -331,6 +502,13 @@ function CheckoutPage({
   const updateAddress = (field, value) => {
     setAddress((current) => ({ ...current, [field]: value }))
   }
+
+  // Re-read the address book from the API when checkout opens, so the button never depends on a stale list.
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.id) return
+    onRefreshSavedAddresses?.().catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn, currentUser?.id])
 
   const saveCheckoutAddress = async () => {
     setCheckoutError('')
@@ -351,6 +529,11 @@ function CheckoutPage({
         location,
       })
       if (savedAddress?.id) {
+        try {
+          await onRefreshSavedAddresses?.(savedAddress)
+        } catch {
+          // Already added to the list by onAddSavedAddress; the refresh is a safety net.
+        }
         setSelectedAddressId(savedAddress.id)
         localStorage.setItem('rehanshi_selected_address_id', String(savedAddress.id))
         setShowNewAddressForm(false)
@@ -466,36 +649,37 @@ function CheckoutPage({
     document.body.appendChild(script)
   })
 
-  const processGatewayPayment = async ({ amount, customerName, customerPhone }) => {
+  const processGatewayPayment = async () => {
     if (!isGatewayPayment) return null
 
-    if (!isRazorpayPayment) {
-      return {
-        id: `${effectivePaymentMode}_${Date.now()}`,
-        method: effectivePaymentMode,
-        status: 'paid',
-      }
+    return {
+      id: `${effectivePaymentMode}_${Date.now()}`,
+      method: effectivePaymentMode,
+      status: 'paid',
     }
+  }
 
+  // The booking payload is saved on the server (as a Razorpay order) before the
+  // customer pays. The booking is then created by /complete or, if this device goes
+  // offline after paying, by the Razorpay webhook.
+  const payWithRazorpay = async ({ apiPayload, customerName, customerPhone }) => {
     const razorpayKey = appSettings?.payment_methods?.razorpay?.public_key
     if (!razorpayKey) {
       throw new Error('Razorpay is enabled but Key ID is missing in payment settings.')
     }
 
     await loadRazorpayScript()
+    const order = await frontendApi.createRazorpayOrder(apiPayload)
 
-    return new Promise((resolve, reject) => {
+    const response = await new Promise((resolve, reject) => {
       const checkout = new window.Razorpay({
-        amount: Math.round(amount * 100),
+        amount: order.amount,
         contact: customerPhone,
-        currency: 'INR',
+        currency: order.currency || 'INR',
         description: 'KwalityCareservice booking payment',
-        handler: (response) => resolve({
-          id: response.razorpay_payment_id,
-          method: 'razorpay',
-          status: 'paid',
-        }),
-        key: razorpayKey,
+        handler: resolve,
+        key: order.key || razorpayKey,
+        order_id: order.order_id,
         modal: {
           ondismiss: () => reject(new Error('Payment was cancelled. Please complete payment to place booking.')),
         },
@@ -510,6 +694,17 @@ function CheckoutPage({
       })
       checkout.open()
     })
+
+    const result = await frontendApi.completeRazorpayOrder({
+      razorpay_order_id: response.razorpay_order_id,
+      razorpay_payment_id: response.razorpay_payment_id,
+      razorpay_signature: response.razorpay_signature,
+    })
+    if (!result?.booking) {
+      throw new Error(result?.message || 'Payment received. Your booking will be confirmed shortly, please check My Bookings.')
+    }
+
+    return result.booking
   }
 
   const placeBooking = async () => {
@@ -541,11 +736,24 @@ function CheckoutPage({
       const validationError = validateCheckoutTotals()
       if (validationError) throw new Error(validationError)
 
-      const paymentReceipt = await processGatewayPayment({
-        amount: totalAmountToPay,
-        customerName,
-        customerPhone,
-      })
+      // Re-price on the server right before paying so the amount we send always matches the server's cart value
+      // (guards against a stale fee/discount/price on screen causing "amount does not match").
+      const fresh = await frontendApi.calculateCheckout({
+        items: displayCart.map((item) => ({ id: item.id, quantity: item.quantity, ...(item.builderSelections ? { builder: item.builderSelections } : {}) })),
+        customer_id: currentUser?.id,
+        coupon_code: appliedCoupon?.code || undefined,
+      }).catch(() => null)
+      const bill = fresh && Number.isFinite(Number(fresh.subtotal))
+        ? (() => {
+          const billSubtotal = money(fresh.subtotal)
+          const billFee = money(fresh.service_fee ?? 0)
+          const billDiscount = money(fresh.discount ?? 0)
+          const billPayable = Math.max(0, money(billSubtotal + billFee - billDiscount))
+          return { discount: billDiscount, payable: billPayable, serviceFee: billFee, subtotal: billSubtotal, total: money(billPayable + tipAmount) }
+        })()
+        : { discount, payable, serviceFee, subtotal, total: totalAmountToPay }
+
+      const paymentReceipt = isRazorpayPayment ? null : await processGatewayPayment()
       const paymentStatus = effectivePaymentMode === 'cod' ? 'Cash' : 'Paid'
       const serviceLocation = getAddressLocation(serviceAddress) || await readBrowserLocation()
       const serviceAddressWithLocation = {
@@ -557,55 +765,63 @@ function CheckoutPage({
         },
       }
 
-      await onPlaceBooking?.({
-        apiPayload: {
-          address: addressText,
-          amount: totalAmountToPay,
-          tip_amount: tipAmount,
-          customer_name: customerName,
-          customer_phone: customerPhone,
-          metadata: {
-            coupon: appliedCoupon ? { code: appliedCoupon.code, discount } : null,
-            customer_id: currentUser?.id,
-            items: displayCart.map(compactCartItem),
-            payment: {
-              method: effectivePaymentMode,
-              payable: totalAmountToPay,
-              service_payable: payable,
-              tip_amount: tipAmount,
-              receipt: paymentReceipt,
-              status: effectivePaymentMode === 'cod' ? 'cash_on_service' : 'paid_before_booking',
-            },
-            service_address: serviceAddressWithLocation,
-            service_location: serviceLocation,
-            service_fee: serviceFee,
-            subtotal,
+      const apiPayload = {
+        address: addressText,
+        amount: bill.total,
+        tip_amount: tipAmount,
+        customer_name: customerName,
+        customer_phone: customerPhone,
+        metadata: {
+          coupon: appliedCoupon && bill.discount > 0 ? { code: appliedCoupon.code, discount: bill.discount } : null,
+          customer_id: currentUser?.id,
+          items: displayCart.map(compactCartItem),
+          payment: {
+            method: effectivePaymentMode,
+            payable: bill.total,
+            service_payable: bill.payable,
             tip_amount: tipAmount,
-            user_location: locationLabel,
-            ...(hasGst && gstin.trim() ? {
-              gstin: gstin.trim().toUpperCase(),
-              company_name: companyName.trim(),
-              has_gst: true,
-              place_of_supply: 'Uttar Pradesh (09)',
-            } : {}),
-            ...(selectedSlotsMap ? { selected_slots: selectedSlotsMap } : {}),
+            receipt: paymentReceipt,
+            status: effectivePaymentMode === 'cod' ? 'cash_on_service' : 'paid_before_booking',
           },
-          payment_method: effectivePaymentMode,
-          payment_status: paymentStatus,
-          priority: 'Normal',
-          scheduled_at: slot.replace(', ', ' '),
-          service_name: displayCart.length > 1 ? `${primaryItem.name} + ${displayCart.length - 1} more` : primaryItem.name,
-          status: 'Pending Approval',
-          timeline: [
-            effectivePaymentMode === 'cod' ? 'Cash payment selected' : 'Payment successful before booking',
-            'Booking placed',
-          ],
+          service_address: serviceAddressWithLocation,
+          service_location: serviceLocation,
+          service_fee: bill.serviceFee,
+          subtotal: bill.subtotal,
+          tip_amount: tipAmount,
+          user_location: locationLabel,
+          ...(hasGst && gstin.trim() ? {
+            gstin: gstin.trim().toUpperCase(),
+            company_name: companyName.trim(),
+            has_gst: true,
+            place_of_supply: 'Uttar Pradesh (09)',
+          } : {}),
+          ...(selectedSlotsMap ? { selected_slots: selectedSlotsMap } : {}),
         },
+        payment_method: effectivePaymentMode,
+        payment_status: paymentStatus,
+        priority: 'Normal',
+        scheduled_at: slot.replace(', ', ' '),
+        service_name: displayCart.length > 1 ? `${primaryItem.name} + ${displayCart.length - 1} more` : primaryItem.name,
+        status: 'Pending Approval',
+        timeline: [
+          effectivePaymentMode === 'cod' ? 'Cash payment selected' : 'Payment successful before booking',
+          'Booking placed',
+        ],
+      }
+      const savedBooking = isRazorpayPayment
+        ? await payWithRazorpay({ apiPayload, customerName, customerPhone })
+        : null
+
+      isBookingPlacedRef.current = true
+
+      await onPlaceBooking?.({
+        apiPayload,
+        savedBooking,
         summary: {
           address: serviceAddress,
-          amount: payable,
+          amount: bill.payable,
           tipAmount,
-          totalPayable: totalAmountToPay,
+          totalPayable: bill.total,
           items: displayCart,
           paymentMode: effectivePaymentMode,
           paymentModeLabel: enabledPaymentMethods.find((method) => method.key === effectivePaymentMode)?.label || effectivePaymentMode,
@@ -616,6 +832,7 @@ function CheckoutPage({
         },
       })
     } catch (requestError) {
+      isBookingPlacedRef.current = false
       setCheckoutStep('payment')
       const fieldMessage = requestError.errors?.payment_method?.[0]
         || requestError.errors?.amount?.[0]
@@ -627,7 +844,7 @@ function CheckoutPage({
 
   return (
     <main className="min-h-screen bg-[#FAFAFB] pb-28 text-slate-800 lg:pb-0">
-      <div className="hidden lg:block">
+      <div className="hidden lg:block [&_nav]:shadow-none">
         <Navbar
           isLoggedIn={isLoggedIn}
           appSettings={appSettings}
@@ -675,24 +892,46 @@ function CheckoutPage({
       </header>
 
       <section className="border-b border-neutral-200 bg-white hidden lg:block">
-        <div className="mx-auto max-w-7xl px-5 py-2.5 lg:px-5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6338E0]">Checkout</p>
-          <h1 className="mt-0.5 text-xl font-bold leading-tight text-slate-900">Complete your booking</h1>
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-5 py-2.5 lg:px-5">
+          <button
+            aria-label="Back to Cart"
+            className="shrink-0 rounded-md p-1.5 text-slate-800 transition hover:text-[#6338E0] active:scale-95"
+            onClick={goToCart}
+            type="button"
+          >
+            <svg className="h-5 w-5 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+          </button>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6338E0]">Checkout</p>
+            <h1 className="mt-0.5 text-xl font-bold leading-tight text-slate-900">Complete your booking</h1>
+          </div>
         </div>
       </section>
 
-      <section className="mx-auto grid max-w-7xl gap-4 px-4 py-3.5 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-3.5 lg:px-5 lg:py-3.5">
-        <div className="min-w-0 grid gap-3">
-          <ServiceSlotPayment
-            appSettings={appSettings}
-            onPaymentModeChange={handlePaymentModeChange}
-            paymentMode={effectivePaymentMode}
-            hasNextDaySlot={hasNextDaySlot}
-            payableAmount={totalAmountToPay}
-            walletBalance={walletBalance}
-          />
+      <section className="mx-auto grid max-w-7xl gap-4 px-4 py-3.5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-4 lg:px-5 lg:py-4">
+        <div className="min-w-0 grid content-start gap-3">
+          <div
+            ref={paymentSectionRef}
+            className={`rounded-xl transition lg:rounded-lg ${highlightKey === 'payment' ? 'ring-2 ring-red-300' : ''}`}
+          >
+            <ServiceSlotPayment
+              appSettings={appSettings}
+              onPaymentModeChange={handlePaymentModeChange}
+              paymentMode={effectivePaymentMode}
+              hasNextDaySlot={hasNextDaySlot}
+              payableAmount={totalAmountToPay}
+              walletBalance={isWalletKnown ? walletBalance : null}
+            />
+          </div>
 
-          <section className="overflow-hidden rounded-xl border border-neutral-200/90 bg-white shadow-xs">
+          <section
+            ref={gstSectionRef}
+            className={`overflow-hidden rounded-xl border bg-white shadow-xs transition lg:rounded-lg ${
+              highlightKey === 'gst' ? 'border-red-400 ring-2 ring-red-200' : 'border-neutral-200/90'
+            }`}
+          >
             <div className="border-b border-neutral-100 px-3.5 py-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -728,6 +967,7 @@ function CheckoutPage({
                 <label className="block sm:col-span-2">
                   <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Company / business name</span>
                   <input
+                    ref={companyInputRef}
                     className="mt-0.5 h-8 w-full rounded-md border border-neutral-200 bg-slate-50 px-2.5 text-sm font-semibold text-slate-800 outline-none transition focus:border-[#6338E0] focus:bg-white"
                     onChange={(event) => setCompanyName(event.target.value)}
                     placeholder="Registered business name"
@@ -737,6 +977,7 @@ function CheckoutPage({
                 <label className="block sm:col-span-2">
                   <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">GSTIN</span>
                   <input
+                    ref={gstinInputRef}
                     className="mt-0.5 h-8 w-full rounded-md border border-neutral-200 bg-slate-50 px-2.5 text-sm font-semibold uppercase tracking-wide text-slate-800 outline-none transition focus:border-[#6338E0] focus:bg-white"
                     maxLength={15}
                     onChange={(event) => setGstin(event.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
@@ -762,9 +1003,12 @@ function CheckoutPage({
         </div>
 
         <BillSummary
+          items={displayCart}
+          serviceFeeLabel={calculation?.service_fee_label}
           appliedCoupon={appliedCoupon}
           applyingCouponCode={applyingCouponCode}
           availableCoupons={availableCoupons}
+          blocker={blocker}
           canPlaceBooking={canPlaceBooking}
           canProceedToPayment={canProceedToPayment}
           checkoutStep={checkoutStep}
@@ -808,9 +1052,11 @@ function CheckoutPage({
             balance: walletBalance,
             hasEnoughBalance: hasEnoughWalletBalance,
             isVisible: checkoutStep === 'payment' && isWalletPayment,
-            message: !hasEnoughWalletBalance
-              ? insufficientWalletMessage
-              : walletMessage,
+            message: !isWalletKnown
+              ? (walletMessage || 'Loading wallet balance…')
+              : !hasEnoughWalletBalance
+                ? insufficientWalletMessage
+                : walletMessage,
             payable: totalAmountToPay,
           }}
         />

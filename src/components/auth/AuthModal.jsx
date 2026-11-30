@@ -4,7 +4,7 @@ import ForgotPasswordForm from './ForgotPasswordForm'
 import LoginForm from './LoginForm'
 import SignupForm from './SignupForm'
 
-function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvider }) {
+function AuthModal({ defaultMode = 'login', initialLogin = '', initialName = '', onClose, onLogin, onOpenBecomeProvider }) {
   useBodyScrollLock(true)
   const [mode, setMode] = useState(defaultMode)
   const [signupStep, setSignupStep] = useState(1)
@@ -53,7 +53,7 @@ function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvid
           {/* Organized Brand Header Bar */}
           <div className="mb-3 border-b border-slate-100 pb-2.5 pr-7">
             <div className="flex items-center justify-between">
-              <img src="/logo2.png" alt="KwalityCare" className="h-11 sm:h-12 w-auto object-contain shrink-0" />
+              <img loading="lazy" decoding="async" src="/logo2.webp" alt="KwalityCare" width="176" height="62" className="h-14 sm:h-16 w-auto object-contain shrink-0" />
             </div>
             <div className="mt-2 text-left">
               <h2 className="text-base font-black tracking-tight text-[#0B3B7A]">
@@ -86,6 +86,8 @@ function AuthModal({ defaultMode = 'login', onClose, onLogin, onOpenBecomeProvid
               <ForgotPasswordForm onBackToLogin={() => setMode('login')} />
             ) : isLogin ? (
               <LoginForm
+                initialLogin={initialLogin}
+                initialName={initialName}
                 onLogin={loginSmoothly}
                 onOpenBecomeProvider={openBecomeProvider}
                 compact

@@ -1,3 +1,4 @@
+import { thumbImg } from '../../utils/thumbnails'
 function ServiceCard({ onSelect, service }) {
   return (
     <button
@@ -5,7 +6,7 @@ function ServiceCard({ onSelect, service }) {
       onClick={onSelect}
       type="button"
     >
-      <img className="h-40 w-full object-contain p-2 transition duration-300 group-hover:scale-105" src={service.image} alt={service.name} />
+      <img loading="lazy" decoding="async" className="h-40 w-full object-contain p-2 transition duration-300 group-hover:scale-105" src={service.image} {...thumbImg(service.image, 320)} alt={service.name} />
       <div className="flex items-center justify-between p-4">
         <span className="font-semibold transition duration-200 group-hover:text-[#67B529]">{service.name}</span>
         <span className="text-xl text-blue-300 transition duration-200 group-hover:translate-x-1 group-hover:text-[#67B529]">-&gt;</span>

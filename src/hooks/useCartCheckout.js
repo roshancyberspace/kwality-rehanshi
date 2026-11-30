@@ -18,7 +18,7 @@ export function useCartCheckout(cart, customerId, couponCode = '') {
 
     const fetchCalculation = async () => {
       try {
-        const items = cart.map((item) => ({ id: item.id, quantity: item.quantity }))
+        const items = cart.map((item) => ({ id: item.id, quantity: item.quantity, ...(item.builderSelections ? { builder: item.builderSelections } : {}) }))
         const response = await frontendApi.calculateCheckout({
           items,
           customer_id: customerId,

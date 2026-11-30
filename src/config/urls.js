@@ -88,8 +88,11 @@ export const buildDocumentUrl = (path = '') => {
 
   if (
     cleanPath.startsWith('documents/') ||
+    cleanPath.startsWith('profile-pictures/') ||
     cleanPath.startsWith('banners/') ||
-    cleanPath.startsWith('settings-images/')
+    cleanPath.startsWith('settings-images/') ||
+    cleanPath.startsWith('work-photos/') ||
+    cleanPath.startsWith('work-videos/')
   ) {
     return buildBackendUrl(cleanPath)
   }

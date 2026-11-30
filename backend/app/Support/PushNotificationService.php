@@ -61,6 +61,9 @@ class PushNotificationService
             ],
         ]);
 
+        // Let the app open the matching row in its notification list when the push is tapped.
+        $deepLinkData['notification_id'] = (string) $notification->id;
+
         $deliveryResult = $this->dispatchDevicePush($customerModel, $title, $message, $deepLinkData, $imageUrl);
 
         NotificationDelivery::create([
@@ -132,6 +135,9 @@ class PushNotificationService
             ],
         ]);
 
+        // Let the app open the matching row in its notification list when the push is tapped.
+        $deepLinkData['notification_id'] = (string) $notification->id;
+
         $deliveryResult = $this->dispatchDevicePush($partnerModel, $title, $message, $deepLinkData, $imageUrl);
 
         NotificationDelivery::create([
@@ -191,6 +197,8 @@ class PushNotificationService
                 ...$deepLinkData,
             ],
         ]);
+
+        $deepLinkData['notification_id'] = (string) $notification->id;
 
         $targeted = 0;
         $sent = 0;
@@ -648,6 +656,10 @@ class PushNotificationService
             'priority' => 'high',
             'timestamp' => (string) now()->timestamp,
         ], $defaults, $customData);
+
+        // Navigation keys (screen, route, entity_type, entity_id, tab, action_type, sound) on every push.
+        $recipient = str_contains((string) ($defaults['recipient_type'] ?? ''), 'partner') ? 'partner' : 'customer';
+        $data = array_merge($data, NotificationNavigation::resolve($data, $recipient));
 
         // Ensure all values are strings for FCM data payload compliance
         $clean = [];

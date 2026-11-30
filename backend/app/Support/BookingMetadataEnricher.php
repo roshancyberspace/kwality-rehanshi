@@ -42,6 +42,12 @@ class BookingMetadataEnricher
             $package = $packageId ? $packages->get((int) $packageId) : null;
             $image = $item['image'] ?? $package?->image ?? $package?->service?->image;
 
+            // Older "Make your own package" bookings saved only the pick names: work out each pick's price from
+            // the saved choices so admin and the invoice can still list them with prices.
+            if (empty($item['builder_picks']) && ! empty($item['builder']) && is_array($item['builder']) && is_array($package?->builder)) {
+                $item['builder_picks'] = app(PackageBuilder::class)->price($package->builder, $item['builder'])['picks'];
+            }
+
             return [
                 ...$item,
                 'service_package_id' => $packageId ? (int) $packageId : ($item['service_package_id'] ?? null),

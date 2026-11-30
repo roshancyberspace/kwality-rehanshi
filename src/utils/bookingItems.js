@@ -1,6 +1,7 @@
 import { buildBackendUrl, buildStorageUrl } from '../config/urls'
+import { getBuilderPicks, withBuilderSummary } from './packageBuilder'
 
-const cartItemKey = (item) => String(item?.id ?? item?.name ?? '')
+const cartItemKey = (item) => String(item?.cartKey ?? item?.id ?? item?.name ?? '')
 
 export const getCartItemKey = cartItemKey
 
@@ -21,7 +22,11 @@ export const resolveBookingItemImage = (image) => {
 }
 
 const mapLineItem = (item) => ({
-  name: item.name || item.service_name || 'Item',
+  // name keeps the one-line build summary for views that show a single line; baseName + picks are for lists.
+  name: withBuilderSummary(item.name || item.service_name || 'Item', item),
+  baseName: item.name || item.service_name || 'Item',
+  picks: getBuilderPicks(item),
+  originalPrice: Number(item.original_price || 0),
   price: Number(item.price || 0),
   quantity: Number(item.quantity || 1),
   hsn: item.hsn || '-',

@@ -11,6 +11,8 @@ const badgeStyles = {
   Cancelled: 'bg-rose-50 text-rose-700 ring-rose-200',
   Refunded: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
   Paid: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
+  Posted: 'bg-[#EEF9E8] text-[#2F7D14] ring-[#67B529]/40',
+  Reversed: 'bg-rose-50 text-rose-700 ring-rose-200',
   Failed: 'bg-rose-50 text-rose-700 ring-rose-200',
   Cash: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
   Approved: 'bg-[#EEF9E8] text-[#67B529] ring-[#67B529]/30',
@@ -36,7 +38,7 @@ export function StatusBadge({ children }) {
         (key.toLowerCase().includes('delete') ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-slate-100 text-slate-700 ring-slate-200')
 
   return (
-    <span className={`inline-flex h-5 max-w-full items-center gap-1 truncate rounded-full px-2 text-[11px] font-bold ring-1 ring-inset ${matchedStyle}`}>
+    <span className={`inline-flex h-5 max-w-full items-center gap-1 truncate whitespace-nowrap rounded-full px-2 text-[11px] font-bold ring-1 ring-inset ${matchedStyle}`} title={key}>
       {isNegative ? <span aria-hidden="true" className="text-[10px] leading-none">✕</span> : null}
       {isPositive ? <span aria-hidden="true" className="text-[10px] leading-none">✓</span> : null}
       {children}
@@ -268,10 +270,10 @@ export function DataTable({
           partner_name: 'w-[11%]',
           payment_amount: 'w-[12%]',
           payment_no: 'w-[18%]',
-          professional_name: 'w-[14%]',
-          service_name: 'w-[16%]',
+          professional_name: 'w-[13%]',
+          service_name: 'w-[15%]',
           settlement: 'w-[11%]',
-          status: 'w-[8%]',
+          status: 'w-[11%]',
           vendor_amount: 'w-[11%]',
           vendor_payable: 'w-[10%]',
         }
@@ -318,11 +320,16 @@ export function DataTable({
         }
     return columnMinimums[column.key] || (fitToWidth ? 'min-w-0' : 'min-w-[140px]')
   }
+  // Below lg, fit-to-width tables switch to auto layout with a per-column minimum so they scroll instead of squashing
+  const tableClass = `w-full border-separate border-spacing-0 text-left text-sm ${
+    fitToWidth ? 'table-auto min-w-[var(--table-min-width)] lg:min-w-0 lg:table-fixed' : 'table-auto min-w-[920px]'
+  }`
+  const tableStyle = fitToWidth ? { '--table-min-width': `${Math.max(640, tableColumns.length * 130)}px` } : undefined
   const denseCellPadding = compact ? 'px-2 py-2' : 'px-2.5 py-2'
   const denseHeadPadding = compact ? 'px-2 py-3' : 'px-2.5 py-3.5'
   const headCellClass = dense
-    ? `overflow-hidden border-b border-[#67B529]/20 bg-[#EEF9E8] ${denseHeadPadding} text-[11px] font-black uppercase leading-tight ${compact ? 'tracking-normal' : 'tracking-wide'} text-[#2F6412]`
-    : 'overflow-hidden border-b border-[#67B529]/20 bg-[#EEF9E8] px-4 py-3.5 text-xs font-black uppercase leading-tight tracking-wide text-[#2F6412]'
+    ? `overflow-hidden border-b border-[#67B529]/20 bg-[#EEF9E8] max-lg:whitespace-nowrap ${denseHeadPadding} text-[11px] font-black uppercase leading-tight ${compact ? 'tracking-normal' : 'tracking-wide'} text-[#2F6412]`
+    : 'overflow-hidden border-b border-[#67B529]/20 bg-[#EEF9E8] max-lg:whitespace-nowrap px-4 py-3.5 text-xs font-black uppercase leading-tight tracking-wide text-[#2F6412]'
   const bodyCellClass = dense
     ? `min-w-0 overflow-hidden break-words border-b border-slate-200 ${denseCellPadding} align-middle text-sm font-semibold text-slate-700`
     : 'min-w-0 break-words border-b border-slate-300 px-4 py-3 align-top font-semibold text-slate-700'
@@ -354,8 +361,8 @@ export function DataTable({
     return (
       <div className="overflow-hidden">
         {toolbar}
-        <div className={fitToWidth ? 'overflow-x-hidden' : 'overflow-x-auto custom-thin-scrollbar'}>
-          <table className={`w-full border-separate border-spacing-0 text-left text-sm ${fitToWidth ? 'table-fixed' : 'table-auto min-w-[920px]'}`}>
+        <div className={fitToWidth ? 'overflow-x-auto custom-thin-scrollbar lg:overflow-x-hidden' : 'overflow-x-auto custom-thin-scrollbar'}>
+          <table className={tableClass} style={tableStyle}>
             <thead>
               <tr>
                 {tableColumns.map((column) => (
@@ -392,8 +399,8 @@ export function DataTable({
   return (
     <div className="overflow-hidden">
       {toolbar}
-      <div className={fitToWidth ? 'overflow-x-hidden' : 'overflow-x-auto custom-thin-scrollbar'}>
-      <table className={`w-full border-separate border-spacing-0 text-left text-sm ${fitToWidth ? 'table-fixed' : 'table-auto min-w-[920px]'}`}>
+      <div className={fitToWidth ? 'overflow-x-auto custom-thin-scrollbar lg:overflow-x-hidden' : 'overflow-x-auto custom-thin-scrollbar'}>
+      <table className={tableClass} style={tableStyle}>
         <thead>
           <tr>
             {tableColumns.map((column) => (
@@ -508,7 +515,7 @@ export function Modal({ children, onClose, title, noPadding = false, maxWidth = 
   }
 
   return (
-    <div className={`fixed inset-0 z-50 grid place-items-center overflow-y-auto no-scrollbar bg-slate-950/50 backdrop-blur-md p-3 sm:p-4 ${isClosing ? 'animate-modal-fade-out' : 'animate-modal-fade'}`}>
+    <div className={`fixed inset-0 z-50 grid place-items-center overflow-y-auto no-scrollbar bg-slate-950/60 p-3 sm:p-4 ${isClosing ? 'animate-modal-fade-out' : 'animate-modal-fade'}`}>
       <div className={`w-full ${maxWidth} my-auto flex max-h-[90vh] flex-col overflow-hidden rounded-xl bg-white shadow-2xl ${isClosing ? 'animate-modal-slide-out' : 'animate-modal-slide'}`}>
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-white">
           <h2 className="text-base sm:text-lg font-black text-slate-800 truncate pr-2">{title}</h2>

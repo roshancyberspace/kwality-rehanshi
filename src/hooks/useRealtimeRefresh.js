@@ -1,9 +1,12 @@
 import { useEffect, useRef } from 'react'
+import { startBackgroundTicker } from '../utils/backgroundAlerts'
 import { shouldHandleRealtimeTarget, subscribeRealtimeRefresh } from '../utils/realtime'
 
 function useRealtimeRefresh({
   enabled = true,
   intervalMs = 6000,
+  // Keep polling while the tab is hidden/minimized (worker timer, not throttled by Chrome).
+  pollInBackground = false,
   onRefresh,
   target,
 }) {
@@ -18,7 +21,7 @@ function useRealtimeRefresh({
 
     let isRefreshing = false
     const refresh = async (payload = {}) => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && payload?.source === 'poll') {
+      if (!pollInBackground && typeof document !== 'undefined' && document.visibilityState === 'hidden' && payload?.source === 'poll') {
         return
       }
       if (!shouldHandleRealtimeTarget(payload, target) || isRefreshing) return
@@ -31,7 +34,9 @@ function useRealtimeRefresh({
     }
 
     const unsubscribe = subscribeRealtimeRefresh(refresh)
-    const timer = window.setInterval(() => refresh({ source: 'poll', targets: [target || 'all'] }), intervalMs)
+    const poll = () => refresh({ source: 'poll', targets: [target || 'all'] })
+    const stopTimer = pollInBackground ? startBackgroundTicker(intervalMs, poll) : null
+    const timer = pollInBackground ? null : window.setInterval(poll, intervalMs)
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -42,10 +47,11 @@ function useRealtimeRefresh({
 
     return () => {
       unsubscribe()
-      window.clearInterval(timer)
+      if (stopTimer) stopTimer()
+      if (timer) window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [enabled, intervalMs, target])
+  }, [enabled, intervalMs, pollInBackground, target])
 }
 
 export default useRealtimeRefresh

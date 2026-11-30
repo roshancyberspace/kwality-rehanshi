@@ -287,6 +287,16 @@ class PartnerKycController extends Controller
             app(\App\Support\VendorReferralManager::class)->recordRegistration($partner, $referrer, $referralFlags, $request);
         }
 
+        \App\Models\AdminNotification::create([
+            'channel' => 'Vendor',
+            'audience' => 'Super Admin',
+            'title' => 'New vendor onboarded',
+            'message' => "{$partner->name} ({$partner->phone}) from {$partner->city} submitted KYC and is waiting for approval.",
+            'status' => 'Sent',
+            'sent_at' => now(),
+            'metadata' => ['partner_id' => $partner->id, 'related_type' => 'Partner'],
+        ]);
+
         return response()->json([
             'message' => 'KYC submitted successfully. Vendor login will open after super admin approval.',
             'partner' => $partner->fresh(),

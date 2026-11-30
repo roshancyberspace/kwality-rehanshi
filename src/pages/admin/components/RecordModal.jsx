@@ -20,7 +20,8 @@ function matchesShowWhen(showWhen, form) {
   return current === String(showWhen.value)
 }
 
-function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onChange, onClose, onSubmit }) {
+// asPage: render as a full admin page (header with Back, no modal) instead of a popup.
+function RecordModal({ actionLoadingId, activeTab, asPage = false, config, form, modalState, onChange, onClose, onSubmit }) {
   const formSteps = config?.formSteps || []
   const isMultiStep = formSteps.length > 0
   const [stepIndex, setStepIndex] = useState(0)
@@ -55,6 +56,8 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
   }, [formSteps.length, isMultiStep, stepIndex])
 
   const currentStep = formSteps[stepIndex] || null
+  const currentStepId = currentStep?.id
+  const currentStepTitle = currentStep?.title
   const formSections = config?.formSections || []
 
   const visibleFields = useMemo(() => {
@@ -66,11 +69,15 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
       if (field.showWhen && !matchesShowWhen(field.showWhen, form)) {
         return false
       }
-      if (isMultiStep && field.formStep && field.formStep !== currentStep?.id) {
+      if (isMultiStep && field.formStep && field.formStep !== currentStepId) {
         return false
       }
       return true
     }).map((field) => {
+      // Step heading already says it (e.g. step "Options" with one "Options" field) — don't repeat the label.
+      if (isMultiStep && currentStepTitle && field.label === currentStepTitle) {
+        field = { ...field, hideLabel: true }
+      }
       if (modalState?.mode === 'edit' && field.readOnlyOnEdit) {
         field = { ...field, readOnly: true }
       }
@@ -91,11 +98,21 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
       const filtered = (field.options || []).filter((option) => {
         const optionParent = option[field.filterBy.recordKey]
         if (String(optionParent ?? '') !== String(parentValue)) return false
+        // A record cannot pick itself (e.g. a package listing itself as its own option).
+        if (field.filterBy.excludeSelf && modalState?.record?.id && String(option.value) === String(modalState.record.id)) return false
         return Object.entries(excludeMap).every(([key, values]) => {
           const raw = String(option[key] ?? '').toLowerCase()
           return !values.some((value) => String(value).toLowerCase() === raw)
         })
       })
+
+      // Put options already used under the selected child (e.g. groups of the chosen sub-service) first.
+      const priority = field.filterBy.prioritizeBy
+      const priorityValue = priority ? form[priority.field] : ''
+      if (priority && priorityValue) {
+        const matches = (option) => (option[priority.optionKey] || []).map(String).includes(String(priorityValue))
+        filtered.sort((left, right) => Number(matches(right)) - Number(matches(left)))
+      }
 
       if (currentValue && !filtered.some((option) => String(option.value) === String(currentValue))) {
         const selected = (field.options || []).find((option) => String(option.value) === String(currentValue))
@@ -104,13 +121,17 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
 
       return { ...field, options: filtered }
     })
-  }, [config, currentStep?.id, form, isMultiStep, modalState?.mode])
+  }, [config, currentStepId, currentStepTitle, form, isMultiStep, modalState])
 
   if (!modalState || !config) return null
 
   const closeSmoothly = () => {
-    window.setTimeout(onClose, 180)
+    window.setTimeout(onClose, asPage ? 0 : 180)
   }
+
+  // inHeader fields sit beside the step heading (multi-step only); the rest go in the grid.
+  const headerFields = isMultiStep ? visibleFields.filter((field) => field.inHeader) : []
+  const gridFields = headerFields.length ? visibleFields.filter((field) => !field.inHeader) : visibleFields
 
   const isSaving = actionLoadingId === 'action'
   const isLastStep = !isMultiStep || stepIndex >= formSteps.length - 1
@@ -178,57 +199,82 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
     onSubmit(event)
   }
 
-  return (
-    <Modal noPadding onClose={onClose} title={`${modalState.mode === 'edit' ? 'Edit' : 'Add'} ${activeTab}`}>
-      <form className="flex flex-col max-h-[88vh]" onSubmit={requestSave}>
+  // "Service Packages" -> "Service Package" for the Add/Edit heading.
+  const singularTab = String(activeTab || '').replace(/(?<!s)s$/, '')
+  const title = `${modalState.mode === 'edit' ? 'Edit' : 'Add'} ${singularTab}`
+  const content = (
+      <form className={asPage ? 'flex flex-col' : 'flex flex-col max-h-[88vh]'} onSubmit={requestSave}>
         {isMultiStep ? (
-          <div className="border-b border-slate-200 bg-slate-50/90 px-5 py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className={`border-b border-slate-200 ${asPage ? 'px-6 py-4' : 'rounded-t-xl bg-slate-50/90 px-5 py-3'}`}>
+            {/* Connected stepper: circle + label, joined by a line that turns green once passed */}
+            <ol className="custom-thin-scrollbar flex items-center overflow-x-auto pb-1">
               {formSteps.map((step, index) => {
                 const isActive = index === stepIndex
                 const isDone = index < stepIndex
+                const isLast = index === formSteps.length - 1
                 return (
-                  <button
-                    className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-black transition ${
-                      isActive
-                        ? 'bg-[#67B529] text-white shadow-sm'
-                        : isDone
-                          ? 'bg-[#EEF9E8] text-[#67B529] ring-1 ring-[#67B529]/25'
-                          : 'bg-white text-slate-500 ring-1 ring-slate-200'
-                    }`}
-                    key={step.id}
-                    onClick={() => {
-                      if (index < stepIndex) {
-                        setStepError('')
-                        setStepIndex(index)
-                      } else if (index > stepIndex && validateCurrentStep()) {
-                        setStepIndex(index)
-                      }
-                    }}
-                    type="button"
-                  >
-                    <span className={`grid h-4.5 w-4.5 place-items-center rounded-full text-[10px] ${isActive ? 'bg-white/20' : isDone ? 'bg-[#67B529] text-white' : 'bg-slate-100 text-slate-500'}`}>
-                      {isDone ? '✓' : index + 1}
-                    </span>
-                    {step.title}
-                  </button>
+                  <li className={`flex items-center ${isLast ? 'shrink-0' : 'min-w-max flex-1'}`} key={step.id}>
+                    <button
+                      className="group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-left"
+                      onClick={() => {
+                        if (index < stepIndex) {
+                          setStepError('')
+                          setStepIndex(index)
+                        } else if (index > stepIndex && validateCurrentStep()) {
+                          setStepIndex(index)
+                        }
+                      }}
+                      type="button"
+                    >
+                      <span
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-black transition ${
+                          isActive
+                            ? 'bg-[#67B529] text-white ring-4 ring-[#67B529]/15'
+                            : isDone
+                              ? 'bg-[#EEF9E8] text-[#4E9B1F] ring-1 ring-[#67B529]/40'
+                              : 'bg-white text-slate-400 ring-1 ring-slate-300 group-hover:ring-slate-400'
+                        }`}
+                      >
+                        {isDone ? '✓' : index + 1}
+                      </span>
+                      <span className={`whitespace-nowrap text-sm font-bold ${isActive ? 'text-slate-900' : isDone ? 'text-slate-700' : 'text-slate-400 group-hover:text-slate-600'}`}>
+                        {step.title}
+                      </span>
+                    </button>
+                    {!isLast ? (
+                      <span className={`mx-3 h-0.5 min-w-6 flex-1 rounded-full ${isDone ? 'bg-[#67B529]' : 'bg-slate-200'}`} />
+                    ) : null}
+                  </li>
                 )
               })}
+            </ol>
+          </div>
+        ) : null}
+
+        {isMultiStep && currentStep ? (
+          <div className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-3 ${asPage ? 'px-6 pt-5' : 'px-4 pt-4 sm:px-5'}`}>
+            <div>
+              <h3 className="text-base font-black text-slate-900">{currentStep.title}</h3>
+              {currentStep.description ? <p className="mt-0.5 text-sm font-medium text-slate-500">{currentStep.description}</p> : null}
             </div>
-            {currentStep?.description ? (
-              <p className="mt-1 text-xs font-semibold text-slate-500">{currentStep.description}</p>
+            {headerFields.length ? (
+              <div className="flex max-w-md flex-col gap-2">
+                {headerFields.map((field) => (
+                  <FieldControl field={field} key={field.name} onChange={onChange} value={form[field.name] ?? ''} />
+                ))}
+              </div>
             ) : null}
           </div>
         ) : null}
 
-        <div className="grid max-h-[75vh] gap-3 overflow-y-auto p-4 sm:p-5 md:grid-cols-2 custom-thin-scrollbar flex-1">
+        <div className={`grid flex-1 md:grid-cols-2 ${asPage ? 'gap-x-6 gap-y-4 px-6 pb-6 pt-4 xl:grid-cols-3' : 'max-h-[75vh] gap-3 overflow-y-auto custom-thin-scrollbar p-4 sm:p-5'}`}>
           {formSections.length ? formSections.map((section) => {
-            const sectionFields = visibleFields.filter((field) => field.formSection === section.id)
+            const sectionFields = gridFields.filter((field) => field.formSection === section.id)
             if (!sectionFields.length) return null
             return (
               <section className="col-span-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5" key={section.id}>
                 <h3 className="mb-2 text-sm font-bold text-slate-800">{section.title}</h3>
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className={`grid gap-3 md:grid-cols-2 ${asPage ? 'xl:grid-cols-3' : ''}`}>
                   {sectionFields.map((field) => {
                     const isEdit = modalState.mode === 'edit'
                     const isPassword = field.type === 'password'
@@ -250,7 +296,7 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
                 </div>
               </section>
             )
-          }) : visibleFields.map((field) => {
+          }) : gridFields.map((field) => {
             const isEdit = modalState.mode === 'edit'
             const isPassword = field.type === 'password'
             const currentField = isEdit && isPassword ? {
@@ -271,12 +317,12 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
         </div>
 
         {stepError ? (
-          <div className="border-t border-amber-100 bg-amber-50 px-5 py-1.5 text-xs font-bold text-amber-800">
+          <div className={`border-t border-amber-100 bg-amber-50 py-2 text-xs font-bold text-amber-800 ${asPage ? 'px-6' : 'px-5'}`}>
             {stepError}
           </div>
         ) : null}
 
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3">
+        <div className={`flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 py-3 ${asPage ? 'sticky bottom-0 z-10 rounded-b-2xl bg-slate-50/95 px-6 backdrop-blur' : 'bg-slate-50/80 px-5'}`}>
           <div className="text-xs font-bold text-slate-400">
             {isMultiStep ? `Step ${stepIndex + 1} of ${formSteps.length}` : null}
           </div>
@@ -305,6 +351,36 @@ function RecordModal({ actionLoadingId, activeTab, config, form, modalState, onC
           </div>
         </div>
       </form>
+  )
+
+  if (asPage) {
+    return (
+      <div className="w-full">
+        <div className="mb-4 flex items-center gap-1.5">
+          <button
+            aria-label={`Back to ${activeTab}`}
+            className="grid h-8 shrink-0 place-items-center text-xl font-black text-slate-800 transition hover:text-[#4E9B1F]"
+            onClick={onClose}
+            title={`Back to ${activeTab}`}
+            type="button"
+          >
+            <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.75" viewBox="0 0 24 24">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+          {/* Just the record's name; falls back to "Add/Edit …" when it has none (e.g. a new record). */}
+          <h2 className="min-w-0 truncate text-base font-medium text-slate-700">
+            {(modalState.mode === 'edit' && modalState.record?.name) || title}
+          </h2>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">{content}</div>
+      </div>
+    )
+  }
+
+  return (
+    <Modal noPadding onClose={onClose} title={title}>
+      {content}
     </Modal>
   )
 }

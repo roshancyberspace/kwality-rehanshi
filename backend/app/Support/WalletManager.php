@@ -37,12 +37,18 @@ class WalletManager
                 return;
             }
 
+            // The booking amount is service price + Tax & Fees + tip - coupon. Commission applies only to the
+            // service price: Tax & Fees belong entirely to the platform and the tip entirely to the vendor.
             $gross = round((float) $booking->amount, 2);
+            $metadata = $booking->metadata ?? [];
+            $taxAmount = min($gross, max(0, round((float) ($metadata['service_fee'] ?? 0), 2)));
+            $tipAmount = min($gross - $taxAmount, max(0, round((float) ($booking->tip_amount ?: ($metadata['tip_amount'] ?? 0)), 2)));
+            $serviceAmount = round($gross - $taxAmount - $tipAmount, 2);
             $commissionPercentage = $this->commissionPercentage($booking, $partner);
-            $commission = round($gross * ($commissionPercentage / 100), 2);
-            $taxAmount = 0;
-            $vendorAmount = round($gross - $commission, 2);
-            $companyDue = $method === 'Cash' ? $commission : 0;
+            $commission = round($serviceAmount * ($commissionPercentage / 100), 2);
+            $platformShare = round($commission + $taxAmount, 2);
+            $vendorAmount = round($gross - $platformShare, 2);
+            $companyDue = $method === 'Cash' ? $platformShare : 0;
             $ledgerStatus = $method === 'Cash' ? 'Unsettled' : 'Ready';
 
             $ledger = BookingLedger::updateOrCreate(
@@ -61,7 +67,10 @@ class WalletManager
                         'commission_percentage' => $commissionPercentage,
                         'commission_source' => $this->commissionSource($booking, $partner),
                         'gross_revenue' => $gross,
+                        'service_amount' => $serviceAmount,
                         'tax_amount' => $taxAmount,
+                        'tip_amount' => $tipAmount,
+                        'platform_share' => $platformShare,
                         'vendor_payable' => $vendorAmount,
                     ],
                 ]
@@ -74,7 +83,9 @@ class WalletManager
 
             if ($method === 'Cash') {
                 $this->postVendorTransaction($partner, $booking, 'Credit', 'Cash Collected', $gross, 'Cash collected from customer.');
-                $this->postVendorTransaction($partner, $booking, 'Debit', 'Company Commission', $commission, 'Platform fee deducted from COD booking.');
+                $this->postVendorTransaction($partner, $booking, 'Debit', 'Company Commission', $platformShare, $taxAmount > 0
+                    ? "Commission Rs. {$commission} + Tax & Fees Rs. {$taxAmount} deducted from COD booking."
+                    : 'Platform fee deducted from COD booking.');
             } else {
                 $this->postVendorTransaction($partner, $booking, 'Credit', 'Online Earning', $vendorAmount, 'Vendor share for online booking.');
             }
@@ -87,6 +98,7 @@ class WalletManager
     public function postCustomerTransaction(CustomerProfile $customer, ?Booking $booking, string $direction, string $type, float $amount, ?string $description = null, array $metadata = []): WalletTransaction
     {
         return DB::transaction(function () use ($customer, $booking, $direction, $type, $amount, $description, $metadata) {
+            $this->reconcileCustomerOpeningBalance($customer->id);
             $wallet = CustomerWallet::where('customer_profile_id', $customer->id)->lockForUpdate()->first()
                 ?: CustomerWallet::create([
                     'customer_profile_id' => $customer->id,
@@ -167,6 +179,70 @@ class WalletManager
                 ]
             );
         });
+    }
+
+    /**
+     * A wallet whose stored balance is more (or less) than its transactions add up to — e.g. money an admin typed
+     * straight into the balance before adjustments were recorded — gets that difference written down once as an
+     * "Opening Balance" transaction. Run before any change, so a rebuild from transactions can never wipe it.
+     */
+    public function reconcileCustomerOpeningBalance(int $customerProfileId): void
+    {
+        $wallet = CustomerWallet::where('customer_profile_id', $customerProfileId)->lockForUpdate()->first();
+        if (! $wallet) {
+            return;
+        }
+
+        $transactions = WalletTransaction::where('wallet_type', 'Customer')->where('customer_profile_id', $customerProfileId);
+        $tracked = round((float) (clone $transactions)->where('direction', 'Credit')->sum('amount') - (float) (clone $transactions)->where('direction', 'Debit')->sum('amount'), 2);
+        $gap = round((float) $wallet->balance - $tracked, 2);
+        if (abs($gap) < 0.01) {
+            return;
+        }
+
+        WalletTransaction::create([
+            'transaction_no' => $this->transactionNo(),
+            'wallet_type' => 'Customer',
+            'customer_profile_id' => $customerProfileId,
+            'direction' => $gap > 0 ? 'Credit' : 'Debit',
+            'type' => 'Opening Balance',
+            'amount' => abs($gap),
+            'balance_after' => round((float) $wallet->balance, 2),
+            'status' => 'Posted',
+            'description' => 'Existing wallet balance recorded.',
+        ]);
+    }
+
+    /**
+     * An admin typed a new balance on the wallet: record the difference as a transaction, so the balance has a
+     * history and a later rebuild from transactions keeps it.
+     */
+    public function recordCustomerBalanceAdjustment(CustomerWallet $wallet, float $previousBalance): void
+    {
+        $difference = round((float) $wallet->balance - $previousBalance, 2);
+        if (abs($difference) < 0.01 || ! $wallet->customer_profile_id) {
+            return;
+        }
+
+        $direction = $difference > 0 ? 'Credit' : 'Debit';
+        $amount = abs($difference);
+
+        WalletTransaction::create([
+            'transaction_no' => $this->transactionNo(),
+            'wallet_type' => 'Customer',
+            'customer_profile_id' => $wallet->customer_profile_id,
+            'direction' => $direction,
+            'type' => 'Admin Adjustment',
+            'amount' => $amount,
+            'balance_after' => round((float) $wallet->balance, 2),
+            'status' => 'Posted',
+            'description' => 'Wallet balance changed by admin.',
+        ]);
+
+        $wallet->update([
+            'total_credit' => $direction === 'Credit' ? round((float) $wallet->total_credit + $amount, 2) : round((float) $wallet->total_credit, 2),
+            'total_debit' => $direction === 'Debit' ? round((float) $wallet->total_debit + $amount, 2) : round((float) $wallet->total_debit, 2),
+        ]);
     }
 
     public function rebuildCustomerWallet(CustomerProfile $customer): CustomerWallet
@@ -260,12 +336,35 @@ class WalletManager
             return;
         }
 
-        WalletTransaction::where('booking_id', $booking->id)
+        // Debit the booking amount once. Re-syncs (status changes, edits) only adjust the difference, and the wallet is
+        // never rebuilt from transactions here: a balance an admin set directly has no transaction and would be wiped.
+        $this->reconcileCustomerOpeningBalance($customer->id);
+        $amount = round((float) $booking->amount, 2);
+        $existing = WalletTransaction::where('booking_id', $booking->id)
             ->where('wallet_type', 'Customer')
             ->where('type', 'Booking Payment')
-            ->delete();
-        $this->rebuildCustomerWallet($customer);
-        $this->postCustomerTransaction($customer, $booking, 'Debit', 'Booking Payment', round((float) $booking->amount, 2), 'Wallet payment for booking.');
+            ->get();
+        $alreadyDebited = round((float) $existing->where('direction', 'Debit')->sum('amount') - (float) $existing->where('direction', 'Credit')->sum('amount'), 2);
+
+        if (abs($alreadyDebited - $amount) < 0.01) {
+            return;
+        }
+
+        if ($existing->isNotEmpty()) {
+            // Give the earlier debit back on the stored balance, then post the correct amount below.
+            $wallet = CustomerWallet::where('customer_profile_id', $customer->id)->lockForUpdate()->first();
+            if ($wallet) {
+                $wallet->update([
+                    'balance' => round((float) $wallet->balance + $alreadyDebited, 2),
+                    'total_debit' => max(0, round((float) $wallet->total_debit - $alreadyDebited, 2)),
+                ]);
+            }
+            WalletTransaction::whereIn('id', $existing->pluck('id'))->delete();
+        }
+
+        if ($amount > 0) {
+            $this->postCustomerTransaction($customer, $booking, 'Debit', 'Booking Payment', $amount, 'Wallet payment for booking.');
+        }
     }
 
     private function syncPaymentRecord(Booking $booking, string $method): void
@@ -277,10 +376,16 @@ class WalletManager
             return;
         }
 
+        $paymentNo = 'PAY-'.($booking->booking_no ?: str_pad((string) $booking->id, 5, '0', STR_PAD_LEFT));
+        // A leftover payment of a deleted booking (booking_id now null) can still hold this unique number.
+        if (Payment::where('payment_no', $paymentNo)->where(fn ($query) => $query->whereNull('booking_id')->orWhere('booking_id', '!=', $booking->id))->exists()) {
+            $paymentNo .= '-'.$booking->id;
+        }
+
         Payment::updateOrCreate(
             ['booking_id' => $booking->id],
             [
-                'payment_no' => 'PAY-'.($booking->booking_no ?: str_pad((string) $booking->id, 5, '0', STR_PAD_LEFT)),
+                'payment_no' => $paymentNo,
                 'customer_name' => $booking->customer_name,
                 'amount' => round((float) $booking->amount, 2),
                 'method' => $method,

@@ -19,6 +19,17 @@ class PartnerController extends CrudController
 {
     protected string $model = Partner::class;
 
+    /**
+     * Lite/option lists (e.g. Assign Professional) need each vendor's services, skill and area to match
+     * vendors to a booking and to label the dropdown, so include them on top of the generic lite columns.
+     */
+    protected function liteColumns(): array
+    {
+        return array_values(array_unique(array_merge(parent::liteColumns(), [
+            'skill', 'services', 'service_ids', 'sub_service_ids', 'area', 'city', 'pincode', 'rating',
+        ])));
+    }
+
     protected array $rules = [
         'name' => ['required', 'string', 'max:255'],
         'address_line' => ['nullable', 'string', 'max:1000'],
@@ -122,8 +133,17 @@ class PartnerController extends CrudController
         $platformCommission = round((float) ($wallet?->company_commission ?? $ledgers->sum('commission')), 2);
         $pendingSettlement = round((float) ($wallet?->company_due ?? $ledgers->whereNotIn('status', ['Paid'])->sum('company_due')), 2);
 
+        $referral = app(\App\Support\VendorReferralManager::class)->summaryFor($partner);
+
         return response()->json([
-            'partner' => $partner,
+            'partner' => $partner->fresh(),
+            'referral' => [
+                'code' => $referral['referral_code'],
+                'bonus_amount' => $referral['bonus_amount'],
+                'enabled' => $referral['enabled'],
+                'stats' => $referral['stats'],
+                'history' => $referral['history'],
+            ],
             'stats' => [
                 'active_bookings' => $activeBookings,
                 'average_rating' => $rating,

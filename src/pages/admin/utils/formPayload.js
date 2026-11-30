@@ -73,6 +73,8 @@ export const preparePayload = (fields, form) => {
 
       const value = normalizeValue(field, rawValue)
       if (Array.isArray(value)) {
+        // An emptied gallery must still reach the server ('' -> null) or the old images would stay.
+        if (!value.length && field.type === 'gallery') next.append(field.name, '')
         value.forEach((item) => next.append(`${field.name}[]`, item))
       } else if (typeof value === 'object' && !(value instanceof File)) {
         next.append(field.name, JSON.stringify(value))

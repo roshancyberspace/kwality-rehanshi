@@ -5,7 +5,7 @@ function WalletSection({ transactions = [], wallet }) {
     <section className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm lg:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#67B529]">KwalityCare Wallet</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-[#3B7712]">KwalityCare Wallet</p>
           <h2 className="mt-1 text-xl font-bold text-slate-900">Wallet balance</h2>
         </div>
         <div className="rounded-lg bg-[#003F86] px-4 py-2.5 text-right text-white self-start sm:self-auto">
@@ -32,7 +32,7 @@ function WalletSection({ transactions = [], wallet }) {
       <div className="mt-4 overflow-hidden rounded-lg border border-blue-100">
         <div className="flex items-center justify-between bg-[#F6FBFF] px-3.5 py-2.5">
           <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Recent wallet activity</p>
-          <button className="text-sm font-bold text-[#67B529] hover:text-[#4f9a1f] transition-colors" type="button">
+          <button className="text-sm font-bold text-[#3B7712] hover:text-[#4f9a1f] transition-colors" type="button">
             Add money
           </button>
         </div>
@@ -53,7 +53,7 @@ function WalletSection({ transactions = [], wallet }) {
                 </div>
                 <span
                   className={`text-sm font-bold ${
-                    transaction.type === 'Credit' ? 'text-[#67B529]' : 'text-rose-600'
+                    transaction.type === 'Credit' ? 'text-[#3B7712]' : 'text-rose-600'
                   }`}
                 >
                   {transaction.type}

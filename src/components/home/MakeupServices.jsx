@@ -3,10 +3,13 @@ import { selectSectionServices, serviceToCard } from './serviceSectionUtils'
 
 function MakeupServices({ content, onOpenServiceDetails, onShowServices, services }) {
   const items = selectSectionServices({
-    categorySlugs: ['makeup', 'bridal', 'beauty', 'styling', 'womens-salon-spa'],
+    // Makeup lives inside the women's salon category: pick those packages by name so this row differs from Salon.
+    categorySlugs: ['womens-salon-spa', 'makeup', 'bridal', 'beauty'],
     content,
     excludeSlugs: ['ac-appliance', 'ac', 'cleaning', 'electrician', 'plumber', 'carpenter', 'painting'],
-    fallbackKeywords: ['makeup', 'bridal', 'hairstyling', 'party makeup', 'saree draping', 'beauty', 'facial', 'styling'],
+    fallbackKeywords: ['makeup', 'bridal', 'hairstyling', 'hair styling', 'draping', 'mehndi', 'mehdi'],
+    matchAll: true,
+    packagesOnly: true,
     limit: 8,
     services,
   }).map(serviceToCard)

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "9e2f88f8-95d8-4f01-a9c7-5fa0fefbf5f1",
     "name": "KwalityCareMobile API - Customer & Vendor",
-    "description": "Mobile app API collection for customer and vendor apps. Set base_url e.g. http://127.0.0.1:8000/api/v1. Legacy requests are unchanged. New APIs (OTP login, guest-cart, portal /me, sub-services, mobile banners, coupon validate, extra items, KYC documents) were appended Aug 2026. Responses in samples keep status + error_code wrapping; live Laravel payloads remain the original resource JSON unless noted.",
+    "description": "Mobile app API collection for customer and vendor apps. Set base_url e.g. http://127.0.0.1:8000/api/v1. Legacy requests are unchanged. New APIs (OTP login, guest-cart, portal /me, sub-services, mobile banners, coupon validate, extra items, KYC documents) were appended Aug 2026. Responses in samples keep status + error_code wrapping; live Laravel payloads remain the original resource JSON unless noted.\n\n[30 Nov 2026] \"Make your own package\", package gallery and professional photo on bookings: see mobile-app-api-changes-nov-2026.postman_collection.json. All changes are additive; existing fields are unchanged.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -105,7 +105,8 @@
           "name": "Frontend Content",
           "request": {
             "method": "GET",
-            "url": "{{base_url}}/frontend-content"
+            "url": "{{base_url}}/frontend-content",
+            "description": "[30 Nov 2026] Packages (service_packages[] and services[].packages[]) also carry builder (\"Make your own package\" config or null) and gallery (image URLs or null). Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": [
             {
@@ -277,7 +278,8 @@
           "name": "Service Package Detail",
           "request": {
             "method": "GET",
-            "url": "{{base_url}}/service-packages/{{service_package_id}}"
+            "url": "{{base_url}}/service-packages/{{service_package_id}}",
+            "description": "[30 Nov 2026] Also returns builder (\"Make your own package\" config or null) and gallery (image URLs for the details slider, or null). Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": [
             {
@@ -631,7 +633,8 @@
               "mode": "raw",
               "raw": "{\n  \"service_id\": 1,\n  \"package_ids\": [1],\n  \"coupon_code\": \"WELCOME10\",\n  \"address\": \"Lucknow\",\n  \"payment_method\": \"ONLINE\"\n}"
             },
-            "url": "{{base_url}}/checkout/calculate"
+            "url": "{{base_url}}/checkout/calculate",
+            "description": "[30 Nov 2026] Send items: [{ \"id\": <package id>, \"quantity\": 1, \"builder\": [{ \"item\": \"<item id>\", \"variant\": \"<variant id or null>\" }] }]; builder is optional (left out = default build = package price). Response items[] also carry builder_lines and builder_picks for \"Make your own package\" items. Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": [
             {
@@ -1875,7 +1878,8 @@
               "mode": "raw",
               "raw": "{\n  \"customer_name\": \"Demo Customer\",\n  \"customer_phone\": \"9876543210\",\n  \"service_name\": \"AC Repair\",\n  \"scheduled_at\": \"2026-06-05 11:00:00\",\n  \"address\": \"Jaipur, Rajasthan\",\n  \"payment_method\": \"COD\",\n  \"amount\": 548,\n  \"tip_amount\": 0,\n  \"service_id\": 1,\n  \"package_id\": 1,\n  \"coupon_code\": \"SAVE10\",\n  \"notes\": \"Please bring appropriate tools\",\n  \"metadata\": {\n    \"customer_id\": {{customer_id}},\n    \"items\": [{ \"id\": {{service_package_id}}, \"qty\": 1, \"quantity\": 1 }],\n    \"source\": \"customer_mobile_app\"\n  }\n}"
             },
-            "url": "{{base_url}}/bookings"
+            "url": "{{base_url}}/bookings",
+            "description": "[30 Nov 2026] metadata.items[].builder is optional (same format as Calculate Checkout). Saved items of a \"Make your own package\" carry builder, builder_lines, builder_picks, builder_summary, original_price. Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": [
             {
@@ -1961,7 +1965,8 @@
           "name": "Booking Detail",
           "request": {
             "method": "GET",
-            "url": "{{base_url}}/bookings/{{booking_id}}"
+            "url": "{{base_url}}/bookings/{{booking_id}}",
+            "description": "[30 Nov 2026] New top-level partner_photo + partner_photo_url (assigned professional photo, active bookings only, else null). metadata.items[].builder_picks for \"Make your own package\" items. Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": [
             {
@@ -2528,7 +2533,7 @@
           "request": {
             "method": "GET",
             "url": "{{base_url}}/customers/me/bookings",
-            "description": "Requires Authorization: Bearer {{customer_token}}. Does not change GET /bookings.",
+            "description": "Requires Authorization: Bearer {{customer_token}}. Does not change GET /bookings.\n\n[30 Nov 2026] Each row also has partner_photo + partner_photo_url (same rule as partner_phone). Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json",
             "header": [
               {
                 "key": "Authorization",
@@ -3818,7 +3823,8 @@
           "name": "Vendor Job Detail",
           "request": {
             "method": "GET",
-            "url": "{{base_url}}/vendor-jobs/{{vendor_job_id}}"
+            "url": "{{base_url}}/vendor-jobs/{{vendor_job_id}}",
+            "description": "[30 Nov 2026] \"Make your own package\" items in metadata.items[] carry builder_lines and builder_picks ({ section, name, variant, price }): show them so the professional knows which services were booked. Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": [
             {
@@ -4971,7 +4977,7 @@
           "request": {
             "method": "GET",
             "url": "{{base_url}}/frontend-content",
-            "description": "New: customers/login/send-otp + verify-otp, customers/guest-cart/*, customers/me/*, sub-services, mobile-banners, coupons/validate, extra-items approve/reject, kyc-documents, partners/check-availability, customers/check-availability. Create booking still accepts old keys; tip_amount and items[].quantity are optional extras. frontend-content now also returns mobile_banners."
+            "description": "New: customers/login/send-otp + verify-otp, customers/guest-cart/*, customers/me/*, sub-services, mobile-banners, coupons/validate, extra-items approve/reject, kyc-documents, partners/check-availability, customers/check-availability. Create booking still accepts old keys; tip_amount and items[].quantity are optional extras. frontend-content now also returns mobile_banners.\n\n[30 Nov 2026] Packages (service_packages[] and services[].packages[]) also carry builder (\"Make your own package\" config or null) and gallery (image URLs or null). Additive only. Details: mobile-app-api-changes-nov-2026.postman_collection.json"
           },
           "response": []
         }

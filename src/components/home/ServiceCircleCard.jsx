@@ -1,4 +1,5 @@
 import React from 'react'
+import { thumbImg } from '../../utils/thumbnails'
 
 const getCategoryTheme = (service = {}, index = 0) => {
   const name = (service.name || '').toLowerCase()
@@ -193,8 +194,8 @@ function ServiceCircleCard({ index = 0, onSelect, service }) {
               style={{ animationDelay: `${(index % 4) * 0.4}s` }}
               className="animate-float-icon relative h-24 w-24 sm:h-28 sm:w-28 rounded-full overflow-hidden flex items-center justify-center bg-white/95 p-4 sm:p-4.5 shadow-sm border border-white transition-all duration-500 ease-out group-hover:scale-110 group-hover:-rotate-3 group-hover:shadow-md"
             >
-              <img
-                src={service.image}
+              <img loading="lazy" decoding="async"
+                src={service.image} {...thumbImg(service.image, 96)}
                 alt={service.name}
                 className="h-full w-full object-contain transition-transform duration-500 ease-out group-hover:scale-115"
               />

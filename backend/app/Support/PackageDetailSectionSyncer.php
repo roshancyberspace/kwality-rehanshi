@@ -15,34 +15,47 @@ class PackageDetailSectionSyncer
         $packages = ServicePackage::query()->with('service')->get();
 
         foreach ($packages as $package) {
-            foreach ($this->sectionsForPackage($package) as $index => $section) {
-                $record = ServicePackageSection::firstOrCreate(
-                    [
-                        'service_package_id' => $package->id,
-                        'section_key' => $section['key'],
-                    ],
-                    [
-                        'service_id' => $package->service_id,
-                        'section_type' => $section['type'],
-                        'title' => $section['title'],
-                        'subtitle' => $section['subtitle'] ?? null,
-                        'body' => $section['body'] ?? null,
-                        'image' => $section['image'] ?? null,
-                        'items' => $section['items'] ?? [],
-                        'metadata' => $section['metadata'] ?? null,
-                        'sort_order' => $index + 1,
-                        'status' => 'Active',
-                        'is_visible' => true,
-                    ],
-                );
-
-                if ($record->wasRecentlyCreated) {
-                    $created++;
-                }
-            }
+            $created += $this->syncPackage($package);
         }
 
         return ['packages' => $packages->count(), 'created' => $created];
+    }
+
+    /**
+     * Creates any missing detail sections for one package (never overwrites existing ones).
+     * Returns how many sections were created.
+     */
+    public function syncPackage(ServicePackage $package): int
+    {
+        $created = 0;
+
+        foreach ($this->sectionsForPackage($package) as $index => $section) {
+            $record = ServicePackageSection::firstOrCreate(
+                [
+                    'service_package_id' => $package->id,
+                    'section_key' => $section['key'],
+                ],
+                [
+                    'service_id' => $package->service_id,
+                    'section_type' => $section['type'],
+                    'title' => $section['title'],
+                    'subtitle' => $section['subtitle'] ?? null,
+                    'body' => $section['body'] ?? null,
+                    'image' => $section['image'] ?? null,
+                    'items' => $section['items'] ?? [],
+                    'metadata' => $section['metadata'] ?? null,
+                    'sort_order' => $index + 1,
+                    'status' => 'Active',
+                    'is_visible' => true,
+                ],
+            );
+
+            if ($record->wasRecentlyCreated) {
+                $created++;
+            }
+        }
+
+        return $created;
     }
 
     public function removeDuplicates(): int
@@ -75,11 +88,19 @@ class PackageDetailSectionSyncer
 
     public function sectionsForPackage(ServicePackage $package): array
     {
-        $included = $package->included ?: $package->highlights ?: ['Inspection', 'Service delivery', 'Final quality check'];
+        // Highlights have their own card in the details popup, so they are no longer reused as the "Included" list.
+        $included = $package->included ?: ['Inspection', 'Service delivery', 'Final quality check'];
         $notIncluded = $package->not_included ?: ['Spare parts are charged extra', 'Major repair work after inspection'];
         $process = $package->process ?: ['Book slot', 'Professional visit', 'Service completion', 'Final quality check'];
+        // Brands linked to this package's service, plus global brands (no service) which apply everywhere.
         $brandNames = Brand::query()
             ->where('status', '!=', 'Inactive')
+            ->where(function ($query) use ($package) {
+                $query->whereNull('service_id');
+                if ($package->service_id) {
+                    $query->orWhere('service_id', $package->service_id);
+                }
+            })
             ->orderBy('sort_order')
             ->orderBy('id')
             ->pluck('name')

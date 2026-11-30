@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { getPendingExtraLineItems } from '../../utils/bookingItems'
+import { buildDocumentUrl } from '../../config/urls'
 import CurrentBookingCard from '../../components/profile/CurrentBookingCard'
 import OrderHistorySection, { OrderHistoryDetailView } from '../../components/profile/OrderHistorySection'
-import ProfileHeader from '../../components/profile/ProfileHeader'
 import ProfileSidebar from '../../components/profile/ProfileSidebar'
 import RaiseTicketForm from '../../components/profile/RaiseTicketForm'
 import SavedAddressesSection from '../../components/profile/SavedAddressesSection'
@@ -10,6 +10,7 @@ import WalletSection from '../../components/profile/WalletSection'
 import Footer from '../../components/layout/Footer'
 import Navbar from '../../components/layout/Navbar'
 import { ShimmerBlock } from '../../components/common/Shimmer'
+import PasswordInput from '../../components/common/PasswordInput'
 import { frontendApi } from '../../services/frontendApi'
 import useRealtimeRefresh from '../../hooks/useRealtimeRefresh'
 import { askAppTextInput, notify, showAppError } from '../../utils/feedback'
@@ -67,6 +68,8 @@ const toProfileOrder = (booking) => ({
   otp: booking.metadata?.service_otp || '',
   payment: booking.payment_method || 'Payment pending',
   partnerName: booking.professional_name || booking.metadata?.partner_name || '',
+  partnerPhone: booking.partner_phone || '',
+  partnerPhoto: booking.partner_photo ? buildDocumentUrl(booking.partner_photo) : '',
   professional: booking.professional_name || 'Assigning soon',
   reorderItems: booking.metadata?.items || [],
   service: booking.service_name,
@@ -85,7 +88,7 @@ const statusTone = (status = '') => {
   if (normalized.includes('cancel') || normalized.includes('reject')) return 'border-rose-200 bg-rose-50 text-rose-700'
   if (normalized.includes('pending')) return 'border-amber-200 bg-amber-50 text-amber-700'
   if (normalized.includes('progress') || normalized.includes('started') || normalized.includes('way')) return 'border-blue-200 bg-blue-50 text-blue-700'
-  return 'border-[#67B529]/35 bg-[#EEF9E8] text-[#67B529]'
+  return 'border-[#67B529]/35 bg-[#EEF9E8] text-[#3B7712]'
 }
 
 function ActiveServicesPanel({
@@ -108,7 +111,7 @@ function ActiveServicesPanel({
     <section className={`rounded-lg border border-blue-100 bg-white p-4 shadow-sm lg:p-5 ${isMobileList ? 'border-none shadow-none p-0 bg-transparent' : ''}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-black uppercase tracking-wide text-[#67B529]">{eyebrow}</p>
+          <p className="text-xs font-black uppercase tracking-wide text-[#3B7712]">{eyebrow}</p>
           <h2 className="mt-1 text-2xl font-black text-[#003F86]">
             {heading || `${activeBookings.length} currently active`}
           </h2>
@@ -150,7 +153,6 @@ function ActiveServicesPanel({
 
 function ProfilePage({
   appSettings,
-  cart,
   cartCount,
   isLoggedIn,
   locationLabel,
@@ -710,15 +712,6 @@ function ProfilePage({
         user={profileUser}
       />
 
-      <div className="hidden lg:block">
-        <ProfileHeader
-          cartCount={cart.length}
-          orderCount={displayOrders.length}
-          reviewCount={reviews.length}
-          savedAddressCount={visibleSavedAddresses.length}
-        />
-      </div>
-
       <section className="mx-auto grid max-w-7xl gap-0 lg:gap-5 px-0 lg:px-8 py-0 lg:py-8 lg:grid-cols-[340px_minmax(0,1fr)]">
           <input accept="image/*" className="hidden" onChange={updateProfilePicture} ref={profilePictureInputRef} type="file" />
           
@@ -739,15 +732,15 @@ function ProfilePage({
 
         <div className={`${activeMobileTab !== 'menu' ? 'block' : 'hidden'} lg:block grid gap-6 p-4 lg:p-0 w-full`}>
           {activeMobileTab === 'raise_ticket' ? (
-            <RaiseTicketForm user={profileUser} variant="page" />
+            <RaiseTicketForm supportPhone={appSettings?.contact?.phone?.value} user={profileUser} variant="page" />
           ) : activeMobileTab === 'settings' ? (
             <div className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
               <h3 className="text-xl font-black text-slate-900 mb-4">Settings</h3>
               <div className="max-w-md">
                 <p className="text-[13px] font-bold text-slate-500 uppercase tracking-wider mb-3">Change Password</p>
                 <div className="flex flex-col gap-3">
-                  <input type="password" placeholder="Current password" className="rounded-md border border-slate-200 px-4 py-3 outline-none focus:border-blue-600" />
-                  <input type="password" placeholder="New password" className="rounded-md border border-slate-200 px-4 py-3 outline-none focus:border-blue-600" />
+                  <PasswordInput placeholder="Current password" className="w-full rounded-md border border-slate-200 px-4 py-3 outline-none focus:border-blue-600" />
+                  <PasswordInput placeholder="New password" className="w-full rounded-md border border-slate-200 px-4 py-3 outline-none focus:border-blue-600" />
                   <button className="rounded-md bg-blue-600 text-white font-bold py-3 px-6 hover:bg-blue-700 w-fit mt-1">Update Password</button>
                 </div>
               </div>

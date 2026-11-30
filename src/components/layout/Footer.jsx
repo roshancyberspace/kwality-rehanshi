@@ -1,4 +1,5 @@
 import { getBrandingDisplay, readBrandingValue } from '../../utils/branding'
+import { useFooterServices } from './footerServicesStore'
 import { slugify } from '../../utils/slugs'
 
 const normalizeSocialKey = (value = '') => value.toLowerCase().replace(/[^a-z0-9]+/g, '')
@@ -52,13 +53,20 @@ function renderBrandSocialIcon(normalized) {
           <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z" />
         </svg>
       )
+    case 'link':
+      return (
+        <svg className="h-4 w-4 fill-none stroke-white" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+          <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+          <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+        </svg>
+      )
     default:
       return <span className="text-xs font-black text-white">{String(normalized || 'S').slice(0, 1).toUpperCase()}</span>
   }
 }
 
 function SocialLinkIcon({ item }) {
-  const normalized = normalizeSocialKey(item.label || item.key)
+  const normalized = normalizeSocialKey(item.icon || item.label || item.key)
   const bgClass = socialLinkStyles[normalized] || 'bg-white/20 hover:bg-white/30 text-white'
 
   return (
@@ -82,13 +90,20 @@ function Footer({ appSettings = {}, services = [] }) {
   const socialLinks = Object.entries(appSettings.social_links || {})
     .map(([key, item]) => ({
       key,
-      label: item.label || key,
+      icon: item.metadata?.icon || '',
+      label: item.metadata?.label || item.label || key,
       url: String(item.value || '').trim(),
     }))
     .filter((item) => item.url)
 
-  const footerServices = (services || []).filter((item) => item?.name).slice(0, 7)
-  const { appName, showBrandName, tagline } = getBrandingDisplay(appSettings)
+  // Always list the main services from the app; a page's own list is only a fallback before content loads.
+  const sharedServices = useFooterServices()
+  const footerServices = (sharedServices.length ? sharedServices : services || [])
+    .filter((item) => item?.name && String(item.status || 'Active') === 'Active')
+    .slice()
+    .sort((first, second) => (Number(first.sort_order) || 0) - (Number(second.sort_order) || 0))
+    .slice(0, 8)
+  const { appName } = getBrandingDisplay(appSettings)
   const footerDescription = readBrandingValue(branding, 'footer_description', 'Verified professionals for repair, cleaning, beauty, appliance care, and everyday home needs in Lucknow.')
   const serviceAreaText = contact.service_area_text?.value || 'Currently serving Lucknow. Choose a Lucknow service address during checkout even if your browser location is outside the city.'
   const phone = contact.phone?.value || ''
@@ -99,7 +114,7 @@ function Footer({ appSettings = {}, services = [] }) {
   const footerBottomText = legal.footer_bottom_text?.value || 'Transparent pricing | Trained professionals | Quality assured'
 
   return (
-    <footer id="partner" className="hidden md:block border-t border-blue-900/40 bg-[#003F86] text-white">
+    <footer id="partner" className="mt-12 hidden md:block border-t border-blue-900/40 bg-[#003F86] text-white lg:mt-16">
       <div className="mx-auto max-w-7xl px-4 py-12 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_0.9fr_1.2fr]">
           {/* Brand Info */}
@@ -107,14 +122,8 @@ function Footer({ appSettings = {}, services = [] }) {
             <div>
               <div className="flex items-center gap-3">
                 <a href="/" className="inline-block transition-opacity hover:opacity-90">
-                  <img className="h-14 sm:h-16 w-auto max-w-[220px] object-contain" src="/white-logo.png" alt={appName || "KwalityCare"} />
+                  <img className="h-14 sm:h-16 w-auto max-w-[220px] object-contain" src="/white-logo.webp" alt={appName || "KwalityCare"} width="440" height="158" loading="lazy" decoding="async" />
                 </a>
-                {showBrandName && (
-                  <div>
-                    <p className="text-lg font-black leading-tight text-white">{appName}</p>
-                    <p className="text-xs font-medium text-white/60">{tagline}</p>
-                  </div>
-                )}
               </div>
               <p className="mt-4 max-w-sm text-sm leading-relaxed text-blue-100/75">
                 {footerDescription}
@@ -123,7 +132,7 @@ function Footer({ appSettings = {}, services = [] }) {
 
             {socialLinks.length > 0 ? (
               <div className="mt-6">
-                <p className="text-xs font-semibold uppercase tracking-wider text-blue-200/60 mb-2.5">Follow Us</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-blue-100/90 mb-2.5">Follow Us</p>
                 <div className="flex flex-wrap items-center gap-2.5">
                   {socialLinks.map((item) => (
                     <SocialLinkIcon item={item} key={item.key} />
@@ -131,7 +140,7 @@ function Footer({ appSettings = {}, services = [] }) {
                 </div>
               </div>
             ) : (
-              <div className="mt-6 flex items-center gap-2 text-xs text-blue-200/60">
+              <div className="mt-6 flex items-center gap-2 text-xs text-blue-100/90">
                 <span className="inline-block h-2 w-2 rounded-full bg-emerald-400"></span>
                 <span>Verified & Certified Home Services</span>
               </div>
@@ -147,7 +156,7 @@ function Footer({ appSettings = {}, services = [] }) {
                   {footerServices.map((item) => (
                     <a
                       key={item.id || item.name}
-                      href={`/services?category=${slugify(item.name)}`}
+                      href={`/services/${slugify(item.slug || item.name)}`}
                       className="transition-colors hover:text-white hover:translate-x-0.5 transform inline-block"
                     >
                       {item.name}
@@ -161,7 +170,7 @@ function Footer({ appSettings = {}, services = [] }) {
                   </a>
                 </>
               ) : (
-                <p className="text-sm text-blue-100/50">No services available</p>
+                <p className="text-sm text-blue-100/85">No services available</p>
               )}
             </div>
           </div>
@@ -219,13 +228,6 @@ function Footer({ appSettings = {}, services = [] }) {
               </div>
             )}
 
-            <div className="mt-5 flex items-center gap-2.5 rounded-lg border border-[#67B529]/40 bg-[#67B529]/15 px-4 py-3 text-xs font-semibold text-[#EEF9E8] shadow-sm">
-              <svg className="h-4 w-4 shrink-0 text-[#67B529]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" viewBox="0 0 24 24">
-                <path d="M20 6 9 17l-5-5"/>
-              </svg>
-              <span>Transparent pricing. No surprise charges.</span>
-            </div>
-
             {/* Download Our App Section */}
             <div className="mt-6">
               <h4 className="text-xs font-bold uppercase tracking-wider text-blue-200">Download Our App</h4>
@@ -270,7 +272,7 @@ function Footer({ appSettings = {}, services = [] }) {
         </div>
 
         {/* Bottom Bar */}
-        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-6 text-xs text-blue-200/60 md:flex-row">
+        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-6 text-xs text-blue-100/90 md:flex-row">
           <p>{copyrightText}</p>
           <div className="flex flex-wrap items-center justify-center gap-6">
             <a className="transition-colors hover:text-white" href="/privacy-policy">Privacy policy</a>

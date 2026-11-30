@@ -33,6 +33,7 @@ class CouponController extends CrudController
     public function store(Request $request)
     {
         $data = $this->normalizeScopeFields($this->validatedData($request));
+        $this->ensureCodeIsUnique($data['code']);
         $item = Coupon::create($data);
 
         if (($item->status ?? 'Active') === 'Active') {
@@ -48,6 +49,7 @@ class CouponController extends CrudController
     {
         $item = Coupon::findOrFail($id);
         $data = $this->normalizeScopeFields($this->validatedData($request));
+        $this->ensureCodeIsUnique($data['code'], $item->id);
         $item->update($data);
 
         $this->clearModelCache();
@@ -63,6 +65,7 @@ class CouponController extends CrudController
             'items' => ['nullable', 'array'],
             'items.*.id' => ['required_with:items', 'integer'],
             'items.*.quantity' => ['required_with:items', 'integer', 'min:1'],
+            'items.*.builder' => ['nullable', 'array'],
         ]);
 
         $result = app(CouponDiscountResolver::class)->resolve(
@@ -72,6 +75,20 @@ class CouponController extends CrudController
         );
 
         return response()->json($result['coupon']);
+    }
+
+    private function ensureCodeIsUnique(string $code, ?int $ignoreId = null): void
+    {
+        $exists = Coupon::query()
+            ->where('code', $code)
+            ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
+            ->exists();
+
+        if ($exists) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'code' => "Coupon code '{$code}' already exists. Please use a different code.",
+            ]);
+        }
     }
 
     private function normalizeScopeFields(array $data): array

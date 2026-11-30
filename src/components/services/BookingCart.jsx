@@ -1,4 +1,5 @@
 import { getCartItemKey } from './ServiceCartUtils'
+import { getItemBuilderLines } from '../../utils/packageBuilder'
 
 function BookingCart({ cart, emptyTitle, emptyText, onContinue, onUpdateQuantity, total }) {
   return (
@@ -17,7 +18,12 @@ function BookingCart({ cart, emptyTitle, emptyText, onContinue, onUpdateQuantity
               <div className="flex items-start justify-between gap-2 text-sm" key={itemKey}>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="font-semibold leading-snug">{item.name}</p>
+                    <div className="min-w-0">
+                      <p className="font-semibold leading-snug">{item.name}</p>
+                      {getItemBuilderLines(item).map((line) => (
+                        <p className="mt-0.5 text-xs font-normal leading-snug text-slate-500" key={line}>{line}</p>
+                      ))}
+                    </div>
                     <button
                       aria-label={`Remove ${item.name}`}
                       className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600"

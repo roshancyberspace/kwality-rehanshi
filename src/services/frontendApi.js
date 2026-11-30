@@ -30,6 +30,9 @@ const toNumber = (value) => {
   return Number.isNaN(number) ? value : number
 }
 
+// "Option only" packages are hidden from listings/search and appear only inside another package's popup.
+export const isOptionOnlyPackage = (item) => [true, 1, '1', 'true'].includes(item?.option_only ?? item?.optionOnly)
+
 const normalizePackage = (item) => ({
   ...item,
   bannerMedia: item.banner_media || item.bannerMedia || '',
@@ -37,6 +40,8 @@ const normalizePackage = (item) => ({
   detailSections: item.detail_sections || [],
   originalPrice: toNumber(item.original_price),
   optionCount: item.option_count,
+  optionIds: Array.isArray(item.option_ids) ? item.option_ids.map(Number).filter(Boolean) : [],
+  optionOnly: isOptionOnlyPackage(item),
   notIncluded: item.not_included,
   price: toNumber(item.price),
   rating: item.rating ? String(item.rating) : '',
@@ -86,7 +91,8 @@ const normalizeReview = (review) => ({
 
 const normalizeBrand = (brand) => ({
   ...brand,
-  logo: brand.logo || '',
+  // Clearbit logo API band ho chuka hai; aise URLs skip karke name fallback dikhate hain.
+  logo: brand.logo && !/logo\.clearbit\.com/i.test(brand.logo) ? brand.logo : '',
   name: brand.name || '',
 })
 
@@ -156,15 +162,51 @@ const normalizeSettings = (groups = {}) =>
     return settings
   }, {})
 
+const WALLET_CACHE_KEY = 'kc_customer_wallet'
+const walletRequests = new Map()
+
+const readWalletCache = (customerId) => {
+  if (!customerId) return null
+  try {
+    const cached = JSON.parse(window.sessionStorage.getItem(WALLET_CACHE_KEY) || 'null')
+    return cached && cached.customerId === customerId ? cached.wallet : null
+  } catch {
+    return null
+  }
+}
+
+const writeWalletCache = (customerId, wallet) => {
+  try {
+    window.sessionStorage.setItem(WALLET_CACHE_KEY, JSON.stringify({ customerId, wallet }))
+  } catch {
+    // cache is optional
+  }
+}
+
 export const frontendApi = {
   content: async () => {
-    const body = await requestJson('/frontend-content')
+    // index.html starts this request before the bundle loads; fall back to a normal request if it failed.
+    const prefetched = typeof window !== 'undefined' ? window.__KC_CONTENT__ : null
+    if (prefetched) window.__KC_CONTENT__ = null
+    const body = (prefetched && await prefetched) || await requestJson('/frontend-content', { params: { lite: 1 } })
+
+    // The lite payload leaves services[].packages out; rebuild them from service_packages (same rows, same order).
+    const servicePackages = (body.service_packages || []).map(normalizePackage)
+    const packagesByService = new Map()
+    servicePackages.forEach((pkg) => {
+      const key = String(pkg.service_id)
+      if (!packagesByService.has(key)) packagesByService.set(key, [])
+      packagesByService.get(key).push(pkg)
+    })
+    const services = (body.services || []).map((service) => (Array.isArray(service.packages)
+      ? normalizeService(service)
+      : { ...normalizeService(service), packages: packagesByService.get(String(service.id)) || [] }))
 
     return {
       ...body,
       categories: body.categories || [],
-      services: (body.services || []).map(normalizeService),
-      servicePackages: (body.service_packages || []).map(normalizePackage),
+      services,
+      servicePackages,
       brands: (body.brands || []).map(normalizeBrand),
       mobileBanners: (body.mobile_banners || []).map(normalizeMobileBanner),
       testimonials: (body.testimonials || []).map(normalizeTestimonial),
@@ -191,6 +233,7 @@ export const frontendApi = {
             .map((item) => ({
               id: Number(item.id || item.service_package_id),
               quantity: Math.max(1, Number(item.quantity) || 1),
+              ...(item.builderSelections ? { builder: item.builderSelections } : {}),
             }))
             .filter((item) => Number.isFinite(item.id) && item.id > 0),
         }),
@@ -212,8 +255,24 @@ export const frontendApi = {
   rejectExtraItems: async (bookingId) => requestJson(`/bookings/${bookingId}/extra-items/reject`, {
     method: 'POST',
   }),
+  // Website AI chatbot.
+  chatbotStart: async (body) => requestJson('/chatbot/session', { body, method: 'POST' }),
+  chatbotSend: async (body) => requestJson('/chatbot/message', { body, method: 'POST' }),
+  chatbotMessages: async (sessionKey, afterId = 0) => requestJson(`/chatbot/session/${encodeURIComponent(sessionKey)}/messages`, {
+    params: { after_id: afterId },
+  }),
   createBooking: async (booking) => requestJson('/bookings', {
     body: JSON.stringify(booking),
+    method: 'POST',
+  }),
+  // Stores the booking server-side before Razorpay opens, so a paid booking is
+  // still created by the webhook if the customer's device goes offline.
+  createRazorpayOrder: async (booking) => requestJson('/payments/razorpay/order', {
+    body: JSON.stringify(booking),
+    method: 'POST',
+  }),
+  completeRazorpayOrder: async (response) => requestJson('/payments/razorpay/complete', {
+    body: JSON.stringify(response),
     method: 'POST',
   }),
   bookingDetail: async (bookingId) => {
@@ -505,20 +564,29 @@ export const frontendApi = {
 
     return normalizeReview(savedReview)
   },
+  // The logged-in customer's own wallet. Parallel callers share one request; the last balance is cached so pages
+  // can show it instantly (peekCustomerWallet) while a fresh one loads. Errors are thrown, never a guessed balance.
   customerWallet: async (customerName, customerId) => {
     if (!customerId) return null
+    const key = String(customerId)
+    if (walletRequests.has(key)) return walletRequests.get(key)
 
+    const request = requestJson('/customers/me/wallet')
+      .then((wallet) => {
+        const value = wallet || { balance: 0, customer_name: customerName, customer_profile_id: customerId, status: 'Active' }
+        writeWalletCache(key, value)
+        return value
+      })
+      .finally(() => walletRequests.delete(key))
+    walletRequests.set(key, request)
+    return request
+  },
+  peekCustomerWallet: (customerId) => readWalletCache(String(customerId || '')),
+  clearCustomerWalletCache: () => {
     try {
-      return await requestJson('/customers/me/wallet')
+      window.sessionStorage.removeItem(WALLET_CACHE_KEY)
     } catch {
-      const body = await requestJson('/customer-wallets', { params: { per_page: 100 } })
-      const wallets = body.data || []
-      return wallets.find((wallet) => String(wallet.customer_profile_id || '') === String(customerId)) || {
-        balance: 0,
-        customer_name: customerName,
-        customer_profile_id: customerId,
-        status: 'Active',
-      }
+      // ignore
     }
   },
   customerWalletTransactions: async (customerId) => {

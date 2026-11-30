@@ -25,6 +25,8 @@ export const lockBodyScroll = () => {
   }
 }
 
+export const isBodyScrollLocked = () => openModalsCount > 0
+
 export const unlockBodyScroll = () => {
   if (typeof document === 'undefined') return
   openModalsCount = Math.max(0, openModalsCount - 1)

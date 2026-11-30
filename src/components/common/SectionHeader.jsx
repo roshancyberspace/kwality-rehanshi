@@ -8,8 +8,8 @@ function SectionHeader({
     <div className="mb-6 w-full">
       {/* Eyebrow */}
       {eyebrow && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#67B529]/15 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-[#67B529] mb-2 shadow-2xs">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#67B529]"></span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#67B529]/15 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-[#3B7712] mb-2 shadow-2xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#3F7D17]"></span>
           {eyebrow}
         </span>
       )}

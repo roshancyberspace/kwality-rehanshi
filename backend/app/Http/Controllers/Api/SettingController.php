@@ -37,6 +37,24 @@ class SettingController extends CrudController
         return response()->json(['path' => $path, 'data_url' => $dataUrl]);
     }
 
+    /**
+     * Public: company contact details from Admin Settings (contact group), used for the vendor ID card QR code.
+     */
+    public function companyContact()
+    {
+        $contact = Setting::query()
+            ->where('group', 'contact')
+            ->whereIn('key', ['phone', 'email', 'address'])
+            ->pluck('value', 'key');
+
+        return response()->json([
+            'name' => 'KwalityCare',
+            'phone' => (string) ($contact['phone'] ?? ''),
+            'email' => (string) ($contact['email'] ?? ''),
+            'address' => (string) ($contact['address'] ?? ''),
+        ]);
+    }
+
     protected function validatedData(\Illuminate\Http\Request $request): array
     {
         $data = parent::validatedData($request);

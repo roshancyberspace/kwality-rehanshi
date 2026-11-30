@@ -3,13 +3,15 @@ import { frontendApi } from '../../services/frontendApi'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildBackendUrl, buildFrontendUrl } from '../../config/urls'
 import { getBookedLineItems, getExtraLineItems } from '../../utils/bookingItems'
+import BuilderPicksList from '../common/BuilderPicksList'
+import TaxFeesInfo from '../checkout/TaxFeesInfo'
 
 const closedStatuses = ['Cancelled', 'Rejected', 'Completed', 'Refunded']
 
 const statusTone = (status = '') => {
   const normalized = status.toLowerCase()
   if (normalized.includes('cancel') || normalized.includes('reject')) return 'border-rose-200 bg-rose-50 text-rose-700'
-  if (normalized.includes('complete') || normalized.includes('assigned')) return 'border-[#67B529]/35 bg-[#EEF9E8] text-[#67B529]'
+  if (normalized.includes('complete') || normalized.includes('assigned')) return 'border-[#67B529]/35 bg-[#EEF9E8] text-[#3B7712]'
   if (normalized.includes('pending')) return 'border-amber-200 bg-amber-50 text-amber-700'
   return 'border-neutral-200 bg-[#F6FBFF] text-blue-900'
 }
@@ -222,6 +224,7 @@ export function InvoiceView({ invoiceSettings, order }) {
   const prefix = settingValue(invoiceSettings, 'invoice_prefix', 'INV')
   const qrImage = publicAssetUrl(settingValue(invoiceSettings, 'qr_image'))
   const signatureImage = publicAssetUrl(settingValue(invoiceSettings, 'signature_image'))
+  const logoImage = publicAssetUrl(settingValue(invoiceSettings, 'logo_image'))
   const itemColumnCount = showGstTax ? 8 : 7
 
   const renderRow = (item, index, startIndex) => {
@@ -232,7 +235,11 @@ export function InvoiceView({ invoiceSettings, order }) {
     return (
       <tr className="align-top" key={`${item.name}-${index}`}>
         <td className="border-r-2 border-[#003F86] px-1.5 py-1 text-center">{startIndex + index + 1}</td>
-        <td className="border-r-2 border-[#003F86] px-1.5 py-1 font-semibold">{item.name}</td>
+        <td className="border-r-2 border-[#003F86] px-1.5 py-1 font-semibold">
+          {item.picks?.length ? item.baseName : item.name}
+          {/* "Make your own package": every pick with its price under the package name. */}
+          {item.picks?.length ? <BuilderPicksList compact originalPrice={item.originalPrice} picks={item.picks} price={item.price} /> : null}
+        </td>
         <td className="border-r-2 border-[#003F86] px-1.5 py-1 text-center">{item.hsn || '-'}</td>
         <td className="border-r-2 border-[#003F86] px-1.5 py-1 text-center">{quantity} NOS</td>
         <td className="border-r-2 border-[#003F86] px-1.5 py-1 text-right">{money(rate)}</td>
@@ -247,10 +254,15 @@ export function InvoiceView({ invoiceSettings, order }) {
     <div className="invoice-print-shell bg-white px-3 py-2 text-[#003F86]">
       <div className="invoice-sheet mx-auto w-full max-w-[794px] border-2 border-[#003F86] bg-white text-[10.5px] leading-[1.18]">
         <div className="grid grid-cols-[1fr_310px] gap-4 border-b-2 border-[#003F86] p-3">
-          <div>
-            <h2 className="text-2xl font-semibold uppercase tracking-wide text-blue-950">{settingValue(invoiceSettings, 'business_name', 'KwalityCareServices')}</h2>
-            <p className="mt-1 inline-block bg-[#67B529] px-3 py-1 text-sm font-semibold text-white">{settingValue(invoiceSettings, 'tagline', 'Home services and professional care')}</p>
+          <div className="flex items-start gap-3">
+            <div>
+            {/* The logo already carries the brand name, so the text name is shown only when no logo is set. */}
+            {logoImage
+              ? <img alt={settingValue(invoiceSettings, 'business_name', 'Logo')} className="h-16 w-auto max-w-[260px] object-contain object-left" src={logoImage} />
+              : <h2 className="text-2xl font-semibold uppercase tracking-wide text-blue-950">{settingValue(invoiceSettings, 'business_name', 'KwalityCareServices')}</h2>}
+            <p className="mt-1 inline-block bg-[#3F7D17] px-3 py-1 text-sm font-semibold text-white">{settingValue(invoiceSettings, 'tagline', 'Home services and professional care')}</p>
             <p className="mt-2 max-w-md text-xs font-medium leading-4">{settingValue(invoiceSettings, 'address', 'Business address not configured')}</p>
+            </div>
           </div>
           <div className="grid content-start gap-1 text-[11px] leading-4">
             {[
@@ -293,7 +305,8 @@ export function InvoiceView({ invoiceSettings, order }) {
               ['Booking No', order.bookingNo || order.id],
               ['Booking Date', shortDate(order.createdAt)],
               ['Payment', order.payment || 'Paid'],
-              ...(sellerGstEnabled ? [['GST No.', settingValue(invoiceSettings, 'gst_number', '-')]] : []),
+              // GST number prints only when GST is turned on in Invoice Settings (and a number is filled in).
+              ...(sellerGstEnabled && settingValue(invoiceSettings, 'gst_number') ? [['GST No.', settingValue(invoiceSettings, 'gst_number')]] : []),
             ].map(([label, value]) => (
               <div className="grid grid-cols-[78px_1fr] py-0.5" key={label}>
                 <span>{label}</span>
@@ -342,7 +355,7 @@ export function InvoiceView({ invoiceSettings, order }) {
                   ['UPI ID', settingValue(invoiceSettings, 'upi_id', '-')],
                 ].map(([label, value]) => <p className="grid grid-cols-[100px_1fr]" key={label}><span>{label}</span><span>{value}</span></p>)}
               </div>
-              <div className="text-center">{qrImage ? <img alt="Payment QR" className="mx-auto h-24 w-24 object-contain" src={qrImage} /> : <div className="grid h-24 w-24 place-items-center border border-[#003F86] text-xs">QR</div>}<p className="mt-1 font-semibold">Pay using UPI</p></div>
+              <div className="text-center">{qrImage ? <img loading="lazy" decoding="async" alt="Payment QR" className="mx-auto h-24 w-24 object-contain" src={qrImage} /> : <div className="grid h-24 w-24 place-items-center border border-[#003F86] text-xs">QR</div>}<p className="mt-1 font-semibold">Pay using UPI</p></div>
             </div>
             <p className="border-y-2 border-[#003F86] py-1.5 text-center font-semibold">Terms and Conditions</p>
             <p className="whitespace-pre-line p-2 text-[10.5px] leading-[1.2]">{settingValue(invoiceSettings, 'terms', '')}</p>
@@ -350,8 +363,8 @@ export function InvoiceView({ invoiceSettings, order }) {
           <div>
             <div className="grid border-b-2 border-[#003F86] text-xs font-semibold">
               <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5"><span>Subtotal</span><span className="text-right">{money(subtotal)}</span></p>
-              {serviceFee > 0 ? <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5"><span>Service Fee</span><span className="text-right">{money(serviceFee)}</span></p> : null}
-              {discount > 0 ? <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5 text-[#67B529]"><span>{discountLabel}</span><span className="text-right">- {money(discount)}</span></p> : null}
+              {serviceFee > 0 ? <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5"><span>Tax &amp; Fees</span><span className="text-right">{money(serviceFee)}</span></p> : null}
+              {discount > 0 ? <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5 text-[#3B7712]"><span>{discountLabel}</span><span className="text-right">- {money(discount)}</span></p> : null}
               <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5"><span>Payable Amount</span><span className="text-right">{money(taxable)}</span></p>
               {showGstTax ? <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5"><span>Add : GST</span><span className="text-right">{money(tax)}</span></p> : null}
               {showGstTax ? <p className="grid grid-cols-[1fr_92px] border-b border-[#003F86] px-2 py-1.5"><span>Total Tax</span><span className="text-right">{money(tax)}</span></p> : null}
@@ -361,7 +374,7 @@ export function InvoiceView({ invoiceSettings, order }) {
               <p className="text-[10px] font-semibold">Certified that the particulars given above are true and correct.</p>
               <p className="mt-3 text-sm font-semibold">For {settingValue(invoiceSettings, 'business_name', 'KwalityCareServices')}</p>
               <div className="mt-5 grid min-h-24 place-items-center">
-                {signatureImage ? <img alt="Signature" className="max-h-20 object-contain" src={signatureImage} /> : <p className="-rotate-12 text-xs font-medium text-blue-700">This is a computer generated invoice.</p>}
+                {signatureImage ? <img loading="lazy" decoding="async" alt="Signature" className="max-h-20 object-contain" src={signatureImage} /> : <p className="-rotate-12 text-xs font-medium text-blue-700">This is a computer generated invoice.</p>}
               </div>
               <p className="border-t-2 border-[#003F86] pt-1.5 text-[10px] font-semibold">Authorised Signatory</p>
             </div>
@@ -440,18 +453,19 @@ export function OrderHistoryDetailView({
           <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Included Work & Items</p>
           <div className="flex flex-col">
             {[...bookedItems, ...extraItems].map((item, index) => (
-              <div className="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0" key={`${item.name}-${index}`}>
-                <div className="flex gap-3 items-center min-w-0">
+              <div className="flex items-start justify-between py-2.5 border-b border-slate-100 last:border-0" key={`${item.name}-${index}`}>
+                <div className="flex min-w-0 flex-1 items-start gap-3">
                   <div className="h-10 w-10 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0 overflow-hidden">
-                     {item.image ? <img alt={item.name} src={item.image} className="w-full h-full object-cover" /> : (
+                     {item.image ? <img loading="lazy" decoding="async" alt={item.name} src={item.image} className="w-full h-full object-cover" /> : (
                        <svg className="w-5 h-5 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                        </svg>
                      )}
                   </div>
                   <div className="min-w-0">
-                    <span className="text-sm font-semibold text-[#003F86] block leading-snug truncate">{item.name}</span>
+                    <span className="text-sm font-semibold text-[#003F86] block leading-snug truncate">{item.picks?.length ? item.baseName : item.name}</span>
                     <span className="text-xs font-medium text-slate-500 mt-0.5 block">Rs. {money(item.price)} × {item.quantity}</span>
+                    {item.picks?.length ? <BuilderPicksList originalPrice={item.originalPrice} picks={item.picks} price={item.price} /> : null}
                   </div>
                 </div>
                 <span className="text-sm font-bold text-[#003F86] whitespace-nowrap pl-2">Rs. {money(item.price * item.quantity)}</span>
@@ -469,12 +483,12 @@ export function OrderHistoryDetailView({
             </div>
             {serviceFee > 0 && (
               <div className="flex justify-between items-center">
-                <span>Service Fee</span>
+                <span><TaxFeesInfo amount={money(serviceFee)} /></span>
                 <span className="text-slate-800 font-semibold">Rs. {money(serviceFee)}</span>
               </div>
             )}
             {discount > 0 && (
-              <div className="flex justify-between items-center text-[#67B529]">
+              <div className="flex justify-between items-center text-[#3B7712]">
                 <span>Discount</span>
                 <span className="font-semibold">- Rs. {money(discount)}</span>
               </div>
@@ -516,10 +530,17 @@ export function OrderHistoryDetailView({
              <div className="h-9 w-9 shrink-0 rounded-full bg-blue-100 flex items-center justify-center text-blue-800 font-bold text-sm">
                 {order.professional.charAt(0)}
              </div>
-             <div>
+             <div className="min-w-0 flex-1">
                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Assigned Professional</p>
                <p className="mt-0.5 text-sm font-semibold text-[#003F86]">{order.professional}</p>
              </div>
+             {order.partnerPhone && !isCancelledOrRejected ? (
+               <a aria-label={`Call ${order.professional}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#EEF9E8] text-[#3B7712] hover:bg-[#dff3d2]" href={`tel:${String(order.partnerPhone).replace(/[^\d+]/g, '')}`} title={`Call ${order.professional}`}>
+                 <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                   <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+                 </svg>
+               </a>
+             ) : null}
           </div>
         )}
 
@@ -541,7 +562,7 @@ export function OrderHistoryDetailView({
                       <span className="text-xl">★</span>
                   </button>
                 ))}
-                <span className="text-sm font-bold text-[#67B529]">{reviewForm.rating} star</span>
+                <span className="text-sm font-bold text-[#3B7712]">{reviewForm.rating} star</span>
               </div>
             </div>
             <textarea
@@ -585,7 +606,7 @@ export function OrderHistoryDetailView({
               </button>
             ) : null}
             {canViewInvoice ? (
-              <button className="rounded-lg bg-[#67B529] px-4 py-2 text-xs font-bold text-white hover:bg-[#5CA827] transition-colors" onClick={onViewInvoice} type="button">
+              <button className="rounded-lg bg-[#3F7D17] px-4 py-2 text-xs font-bold text-white hover:bg-[#5CA827] transition-colors" onClick={onViewInvoice} type="button">
                 View Invoice
               </button>
             ) : null}
@@ -671,7 +692,7 @@ function OrderHistorySection({
             <div className="p-3.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-bold uppercase tracking-wide text-[#67B529]">Recent booking</p>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#3B7712]">Recent booking</p>
                   <h3 className="mt-1 break-words text-base font-bold leading-snug text-[#003F86]">{order.service}</h3>
                   <p className="mt-1 text-sm font-medium text-blue-700">{order.id}</p>
                 </div>
@@ -759,7 +780,7 @@ function OrderHistorySection({
                 <div className="flex">
                   <div
                     className={`w-1 shrink-0 ${
-                      isCompleted ? 'bg-[#67B529]' : isCancelled ? 'bg-rose-400' : 'bg-amber-400'
+                      isCompleted ? 'bg-[#3F7D17]' : isCancelled ? 'bg-rose-400' : 'bg-amber-400'
                     }`}
                   />
 

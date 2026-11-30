@@ -10,8 +10,9 @@ const statusTone = {
   Closed: 'bg-slate-100 text-slate-600 ring-slate-200',
 }
 
-function VendorHelpPanel() {
-  const [subject, setSubject] = useState('')
+function VendorHelpPanel({ adminPhone = '', initialSubject = '' }) {
+  const adminCallNumber = String(adminPhone || '').replace(/[^\d+]/g, '')
+  const [subject, setSubject] = useState(initialSubject)
   const [message, setMessage] = useState('')
   const [files, setFiles] = useState([])
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -68,6 +69,14 @@ function VendorHelpPanel() {
         <p className="text-xs font-black uppercase text-slate-400">Help and support</p>
         <h2 className="mt-1 text-2xl font-semibold text-slate-900">Tell us what went wrong</h2>
         <p className="mt-1 text-sm font-medium text-slate-500">Your request goes straight to the admin team. Add screenshots if they help explain the issue.</p>
+        {adminCallNumber && (
+          <a className="mt-3 inline-flex items-center gap-2 rounded-md border border-[#67B529]/40 bg-[#EEF9E8] px-4 py-2.5 text-sm font-semibold text-[#2F6412] hover:bg-[#E3F5DC]" href={`tel:${adminCallNumber}`}>
+            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+              <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+            </svg>
+            Call admin: {adminPhone}
+          </a>
+        )}
 
         <input className="mt-4 w-full rounded-md border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-[#67B529]" maxLength={120} onChange={(event) => setSubject(event.target.value)} placeholder="Subject (optional)" value={subject} />
         <textarea className="mt-3 min-h-[140px] w-full rounded-md border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-[#67B529]" maxLength={2000} onChange={(event) => setMessage(event.target.value)} placeholder="Describe your issue" required value={message} />

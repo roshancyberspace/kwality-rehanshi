@@ -1,4 +1,5 @@
 import { formatDisplayName } from '../../utils/displayText'
+import { thumbImg } from '../../utils/thumbnails'
 
 function ServiceCategorySidebar({ activeId, categories, title, onSelect }) {
   return (
@@ -14,7 +15,7 @@ function ServiceCategorySidebar({ activeId, categories, title, onSelect }) {
             onClick={() => onSelect(category.id)}
             type="button"
           >
-            <img className="h-12 w-12 rounded-md object-cover" src={category.image} alt="" />
+            <img loading="lazy" decoding="async" className="h-12 w-12 rounded-md object-cover" src={category.image} {...thumbImg(category.image, 96)} alt="" />
             <span>{formatDisplayName(category.name)}</span>
           </button>
         ))}

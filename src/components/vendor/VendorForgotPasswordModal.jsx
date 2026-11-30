@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import PasswordInput from '../common/PasswordInput'
 import useResendCountdown from '../../hooks/useResendCountdown'
 import { vendorApi } from '../../services/vendorApi'
 import { notify } from '../../utils/feedback'
@@ -105,8 +106,8 @@ function VendorForgotPasswordModal({ initialLogin = '', onClose }) {
 
         {step === 'password' && (
           <form className="space-y-3" onSubmit={resetPassword}>
-            <input autoComplete="new-password" className={inputClass} minLength={8} onChange={(event) => setPassword(event.target.value)} placeholder="New password" required type="password" value={password} />
-            <input autoComplete="new-password" className={inputClass} minLength={8} onChange={(event) => setPasswordConfirmation(event.target.value)} placeholder="Confirm new password" required type="password" value={passwordConfirmation} />
+            <PasswordInput autoComplete="new-password" className={inputClass} minLength={8} onChange={(event) => setPassword(event.target.value)} placeholder="New password" required value={password} />
+            <PasswordInput autoComplete="new-password" className={inputClass} minLength={8} onChange={(event) => setPasswordConfirmation(event.target.value)} placeholder="Confirm new password" required value={passwordConfirmation} />
             <button className="w-full rounded-xl bg-[#003F86] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60" disabled={isLoading} type="submit">
               {isLoading ? 'Saving...' : 'Change password'}
             </button>

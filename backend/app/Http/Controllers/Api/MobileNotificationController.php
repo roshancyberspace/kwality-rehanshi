@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AdminNotification;
 use App\Models\CustomerProfile;
 use App\Models\Partner;
+use App\Support\NotificationNavigation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -97,10 +98,13 @@ class MobileNotificationController extends Controller
     {
         $customer = $this->authorizedCustomer($request);
 
+        $notifications = $this->notificationQuery('Customers', 'customer_id', $customer->id)
+            ->paginate((int) $request->integer('per_page', 25));
+        $notifications->getCollection()->transform(fn (AdminNotification $item) => $this->present($item, 'customer'));
+
         return response()->json([
             'unread_count' => $this->notificationQuery('Customers', 'customer_id', $customer->id)->whereNull('read_at')->count(),
-            'notifications' => $this->notificationQuery('Customers', 'customer_id', $customer->id)
-                ->paginate((int) $request->integer('per_page', 25)),
+            'notifications' => $notifications,
         ]);
     }
 
@@ -108,10 +112,13 @@ class MobileNotificationController extends Controller
     {
         $partner = $this->authorizedPartner($request);
 
+        $notifications = $this->notificationQuery('Partners', 'partner_id', $partner->id)
+            ->paginate((int) $request->integer('per_page', 25));
+        $notifications->getCollection()->transform(fn (AdminNotification $item) => $this->present($item, 'partner'));
+
         return response()->json([
             'unread_count' => $this->notificationQuery('Partners', 'partner_id', $partner->id)->whereNull('read_at')->count(),
-            'notifications' => $this->notificationQuery('Partners', 'partner_id', $partner->id)
-                ->paginate((int) $request->integer('per_page', 25)),
+            'notifications' => $notifications,
         ]);
     }
 
@@ -121,7 +128,7 @@ class MobileNotificationController extends Controller
         $this->ensureNotificationBelongsTo($notification, 'Customers', 'customer_id', $customer->id);
         $notification->update(['read_at' => now()]);
 
-        return response()->json(['message' => 'Notification marked as read.', 'notification' => $notification->fresh()]);
+        return response()->json(['message' => 'Notification marked as read.', 'notification' => $this->present($notification->fresh(), 'customer')]);
     }
 
     public function markVendorNotificationRead(Request $request, AdminNotification $notification)
@@ -130,7 +137,7 @@ class MobileNotificationController extends Controller
         $this->ensureNotificationBelongsTo($notification, 'Partners', 'partner_id', $partner->id);
         $notification->update(['read_at' => now()]);
 
-        return response()->json(['message' => 'Notification marked as read.', 'notification' => $notification->fresh()]);
+        return response()->json(['message' => 'Notification marked as read.', 'notification' => $this->present($notification->fresh(), 'partner')]);
     }
 
     private function validatedCustomerDeviceRequest(Request $request, bool $requirePushToken = true): array
@@ -290,6 +297,30 @@ class MobileNotificationController extends Controller
         $metadata['last_device'] = $metadata['devices'][0] ?? null;
 
         $model->forceFill(['metadata' => $metadata])->save();
+    }
+
+    /**
+     * A notification row plus the keys the app needs to open the right screen when it is tapped.
+     * Flat keys (screen, route, entity_type, entity_id, tab, action_type, sound, alert_type) are added to the row,
+     * and the same values are available under `navigation`, with the related ids under `navigation.params`.
+     */
+    private function present(AdminNotification $notification, string $recipient): array
+    {
+        $navigation = NotificationNavigation::forNotification($notification, $recipient);
+        $metadata = is_array($notification->metadata) ? $notification->metadata : [];
+
+        $params = [];
+        foreach (['booking_id', 'booking_no', 'job_id', 'job_no', 'package_id', 'service_id', 'coupon_id', 'coupon_code', 'payout_id', 'ticket_id', 'ticket_no', 'referral_id', 'partner_id', 'customer_id'] as $key) {
+            if (isset($metadata[$key]) && is_scalar($metadata[$key]) && $metadata[$key] !== '') {
+                $params[$key] = (string) $metadata[$key];
+            }
+        }
+
+        return array_merge($notification->toArray(), $navigation, [
+            'notification_id' => (string) $notification->id,
+            'is_read' => $notification->read_at !== null,
+            'navigation' => $navigation + ['params' => (object) $params],
+        ]);
     }
 
     private function notificationQuery(string $audience, string $metadataKey, int $id)

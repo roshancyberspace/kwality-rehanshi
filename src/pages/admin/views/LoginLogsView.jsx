@@ -248,8 +248,8 @@ export default function LoginLogsView({ authenticatedAdmin }) {
 
         {/* Data Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+          <table className="w-full min-w-[1100px] text-left text-sm text-slate-600">
+            <thead className="whitespace-nowrap border-b border-slate-100 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-4 py-3.5">User</th>
                 <th className="px-4 py-3.5">Contact</th>
@@ -285,7 +285,7 @@ export default function LoginLogsView({ authenticatedAdmin }) {
                   const hasCoordinates = Boolean(log.latitude && log.longitude)
 
                   return (
-                    <tr key={log.id} className="transition hover:bg-slate-50/80">
+                    <tr key={log.id} className="align-middle transition hover:bg-slate-50/80">
                       {/* User Column */}
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-3">
@@ -299,8 +299,8 @@ export default function LoginLogsView({ authenticatedAdmin }) {
                             {log.user_name ? log.user_name.charAt(0).toUpperCase() : 'U'}
                           </div>
                           <div>
-                            <div className="font-semibold text-slate-800">{log.user_name || 'Anonymous User'}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
+                            <div className="whitespace-nowrap font-semibold text-slate-800">{log.user_name || 'Anonymous User'}</div>
+                            <div className="mt-1 flex items-center gap-1.5 whitespace-nowrap">
                               <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                 log.user_type === 'Admin'
                                   ? 'bg-purple-100 text-purple-700'
@@ -308,9 +308,9 @@ export default function LoginLogsView({ authenticatedAdmin }) {
                                   ? 'bg-emerald-100 text-emerald-700'
                                   : 'bg-sky-100 text-sky-700'
                               }`}>
-                                {log.user_type === 'Partner' ? 'Vendor / Partner' : log.user_type}
+                                {log.user_type === 'Partner' ? 'Vendor' : log.user_type}
                               </span>
-                              <span className="text-[11px] text-slate-400">ID #{log.user_id}</span>
+                              <span className="whitespace-nowrap text-[11px] text-slate-400">ID #{log.user_id}</span>
                             </div>
                           </div>
                         </div>
@@ -318,7 +318,7 @@ export default function LoginLogsView({ authenticatedAdmin }) {
 
                       {/* Contact Column */}
                       <td className="px-4 py-3.5 text-xs">
-                        <div className="font-medium text-slate-700">{log.email || '—'}</div>
+                        <div className="max-w-[220px] truncate font-medium text-slate-700" title={log.email || ''}>{log.email || '—'}</div>
                         <div className="text-slate-400 mt-0.5">{log.phone || '—'}</div>
                       </td>
 
@@ -347,7 +347,7 @@ export default function LoginLogsView({ authenticatedAdmin }) {
 
                       {/* IP & Location Column */}
                       <td className="px-4 py-3.5 text-xs">
-                        <div className="font-mono text-[11px] font-semibold text-slate-700">{log.ip_address || '—'}</div>
+                        <div className="max-w-[170px] truncate font-mono text-[11px] font-semibold text-slate-700" title={log.ip_address || ''}>{log.ip_address || '—'}</div>
                         {hasCoordinates ? (
                           <div className="flex items-center gap-1 text-[11px] text-emerald-600 mt-0.5">
                             <svg className="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -364,13 +364,13 @@ export default function LoginLogsView({ authenticatedAdmin }) {
                       </td>
 
                       {/* Login Time Column */}
-                      <td className="px-4 py-3.5 text-xs">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs">
                         <div className="font-semibold text-slate-700">{formatRelativeTime(log.created_at)}</div>
                         <div className="text-[10px] text-slate-400 mt-0.5">{formatTimestamp(log.created_at)}</div>
                       </td>
 
                       {/* Status Column */}
-                      <td className="px-4 py-3.5">
+                      <td className="whitespace-nowrap px-4 py-3.5">
                         {isBlocked ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-700">
                             <span className="h-1.5 w-1.5 rounded-full bg-rose-600"></span>
@@ -385,7 +385,7 @@ export default function LoginLogsView({ authenticatedAdmin }) {
                       </td>
 
                       {/* Actions Column */}
-                      <td className="px-4 py-3.5 text-right">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
@@ -468,7 +468,7 @@ export default function LoginLogsView({ authenticatedAdmin }) {
 
       {/* DETAIL, TOKENS & MAP MODAL (MEDIUM SIZE & COMPACT) */}
       {activeLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/65 p-4">
           <div className="relative w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl animate-in fade-in zoom-in duration-150">
             {/* Modal Header with User Details */}
             <div className="border-b border-slate-100 bg-slate-50/80 px-5 py-3.5">

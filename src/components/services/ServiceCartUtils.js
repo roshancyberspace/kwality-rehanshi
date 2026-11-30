@@ -1,4 +1,4 @@
-export const getCartItemKey = (item) => String(item?.id ?? item?.name ?? '')
+export const getCartItemKey = (item) => String(item?.cartKey ?? item?.id ?? item?.name ?? '')
 
 export const addPackageToCart = (cart, item) => {
   const key = getCartItemKey(item)
@@ -42,3 +42,13 @@ export const getDisplayCart = (cart) =>
 
 export const getCartItemQuantity = (cart, item) =>
   cart.find((cartItem) => getCartItemKey(cartItem) === getCartItemKey(item))?.quantity || 0
+
+// "Make your own package" keeps ONE cart line per package: saving a build replaces every line of that package
+// (also merging older duplicates) and keeps the quantity — the edited line's, else the existing line's, else 1.
+export const replaceBuilderCartLine = ({ cart = [], cartItem, quantity, onAddToCart, onUpdateQuantity }) => {
+  const existing = cart.filter((line) => String(line.id) === String(cartItem.id) && line.builderSelections?.length)
+  const keepQuantity = Number(quantity || existing[0]?.quantity || 1)
+  existing.forEach((line) => onUpdateQuantity(getCartItemKey(line), 0))
+  onAddToCart(cartItem)
+  if (keepQuantity > 1) onUpdateQuantity(getCartItemKey(cartItem), keepQuantity)
+}

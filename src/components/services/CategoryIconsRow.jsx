@@ -1,4 +1,5 @@
 import React, { useRef } from 'react'
+import { thumbImg } from '../../utils/thumbnails'
 
 function CategoryIconsRow({ onCategorySelect, categories = [] }) {
   const scrollRef = useRef(null)
@@ -60,7 +61,7 @@ function CategoryIconsRow({ onCategorySelect, categories = [] }) {
             type="button"
           >
             <div className="flex h-14 w-14 items-center justify-center rounded-full border border-slate-200 bg-white transition-colors group-hover:border-[#003F86] sm:h-16 sm:w-16">
-              {cat.image ? <img alt="" className="h-8 w-8 object-contain" src={cat.image} /> : <span className="text-xs font-bold text-[#003F86]">{String(cat.name).slice(0, 2)}</span>}
+              {cat.image ? <img loading="lazy" decoding="async" alt="" className="h-8 w-8 object-contain" src={cat.image} {...thumbImg(cat.image, 96)} /> : <span className="text-xs font-bold text-[#003F86]">{String(cat.name).slice(0, 2)}</span>}
             </div>
             <span className="max-w-[80px] truncate text-center text-[10px] font-semibold text-slate-700 transition-colors group-hover:text-[#003F86] sm:text-[11px]">
               {cat.name}

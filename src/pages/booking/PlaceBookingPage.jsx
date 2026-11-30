@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Footer from '../../components/layout/Footer'
 import Navbar from '../../components/layout/Navbar'
 import useRealtimeRefresh from '../../hooks/useRealtimeRefresh'
@@ -152,7 +152,7 @@ function Icon({ name }) {
 function SectionTitle({ icon, iconTone = 'emerald', subtitle, title }) {
   const tones = {
     blue: 'bg-blue-50 text-blue-700',
-    emerald: 'bg-[#EEF9E8] text-[#67B529]',
+    emerald: 'bg-[#EEF9E8] text-[#3B7712]',
   }
 
   return (
@@ -171,7 +171,7 @@ function SectionTitle({ icon, iconTone = 'emerald', subtitle, title }) {
 function DetailRow({ helper, icon, label, value }) {
   return (
     <div className="flex items-start gap-4 border-b border-slate-100 py-4 last:border-b-0">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#EEF9E8] text-[#67B529] shadow-sm border border-[#67B529]/10 mt-0.5">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#EEF9E8] text-[#3B7712] shadow-sm border border-[#67B529]/10 mt-0.5">
         <Icon name={icon} />
       </span>
       <div className="min-w-0 flex-1">
@@ -192,7 +192,7 @@ function StatusPanel({ helper, label, tone = 'neutral', value }) {
   }
   const iconStyles = {
     amber: 'bg-[#FFF3E0] text-amber-500 shadow-sm border border-amber-100',
-    emerald: 'bg-[#E8F5E9] text-[#67B529] shadow-sm border border-green-100',
+    emerald: 'bg-[#E8F5E9] text-[#3B7712] shadow-sm border border-green-100',
     neutral: 'bg-blue-50 text-blue-900 shadow-sm border border-blue-100',
     sky: 'bg-sky-50 text-sky-700 shadow-sm border border-sky-100',
   }
@@ -245,12 +245,12 @@ function BookingTimeline({ booking }) {
   const progressWidth = `${Math.min(84, Math.max(0, (activeIndex / (steps.length - 1)) * 84))}%`
   const stepStyles = {
     current: 'border-amber-400 bg-amber-500 text-white',
-    done: 'border-[#67B529] bg-[#67B529] text-white',
+    done: 'border-[#67B529] bg-[#3F7D17] text-white',
     upcoming: 'border-blue-200 bg-white text-blue-700',
   }
   const textStyles = {
     current: 'text-amber-700',
-    done: 'text-[#67B529]',
+    done: 'text-[#3B7712]',
     upcoming: 'text-[#003F86]',
   }
 
@@ -259,7 +259,7 @@ function BookingTimeline({ booking }) {
       <SectionTitle icon="timeline" iconTone="blue" title="Booking Timeline" subtitle="Track your booking progress" />
       <div className="min-w-0 mt-5 relative">
         <div className="absolute left-[8%] right-[8%] top-3.5 h-[2px] bg-blue-100" />
-        <div className="absolute left-[8%] top-3.5 h-[2px] bg-[#67B529]" style={{ width: progressWidth }} />
+        <div className="absolute left-[8%] top-3.5 h-[2px] bg-[#3F7D17]" style={{ width: progressWidth }} />
         <div className="grid w-full grid-cols-6 gap-1">
           {steps.map((step) => (
             <div className="relative z-10 grid justify-items-center text-center" key={step.label}>
@@ -311,19 +311,68 @@ function PlaceBookingPage({
   searchSuggestions,
   user,
 }) {
-  const [liveBooking, setLiveBooking] = useState(booking)
+  const [liveBooking, setLiveBooking] = useState(() => {
+    if (booking) return booking
+    try {
+      return JSON.parse(window.sessionStorage.getItem('latestBooking') || 'null')
+    } catch {
+      return null
+    }
+  })
   const activeBooking = liveBooking || booking
-  const backendBookingId = activeBooking?.backendId
+  const backendBookingId = activeBooking?.backendId || activeBooking?.id
 
   useEffect(() => {
-    setLiveBooking(booking)
+    if (booking) {
+      setLiveBooking(booking)
+    }
   }, [booking])
 
+  // Fallback to latest customer booking from backend if state was lost
   useEffect(() => {
-    if (!backendBookingId) return undefined
+    if (activeBooking) return
+    let ignore = false
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem('latestBooking') || 'null')
+      if (saved) {
+        setLiveBooking(saved)
+        return
+      }
+    } catch {}
+
+    if (user?.id) {
+      frontendApi.customerBookings(user.id).then((bookings) => {
+        if (ignore || !Array.isArray(bookings) || bookings.length === 0) return
+        const latest = bookings[0]
+        const mapped = {
+          ...latest,
+          backendId: latest.id,
+          bookingNo: latest.booking_no,
+          createdAt: latest.created_at,
+          id: latest.booking_no || `HC-${latest.id}`,
+          otp: latest.metadata?.service_otp,
+          status: latest.status,
+          amount: Number(latest.amount || 0),
+          items: latest.metadata?.items || [],
+          slot: latest.scheduled_at,
+          address: latest.address || latest.metadata?.service_address,
+        }
+        setLiveBooking(mapped)
+        onBookingUpdated?.(mapped)
+      }).catch(() => {})
+    }
+
+    return () => {
+      ignore = true
+    }
+  }, [activeBooking, user?.id])
+
+  useEffect(() => {
+    const rawId = activeBooking?.backendId || (typeof activeBooking?.id === 'number' ? activeBooking.id : null)
+    if (!rawId) return undefined
 
     let ignore = false
-    frontendApi.bookingDetail(backendBookingId)
+    frontendApi.bookingDetail(rawId)
       .then((detail) => {
         if (ignore) return
         const nextBooking = mergeBookingDetail(activeBooking, detail)
@@ -335,30 +384,72 @@ function PlaceBookingPage({
     return () => {
       ignore = true
     }
-  }, [backendBookingId])
+  }, [activeBooking?.backendId])
 
   useRealtimeRefresh({
     enabled: Boolean(backendBookingId),
     intervalMs: 7000,
     target: 'customer',
     onRefresh: async (payload = {}) => {
-      if (payload.bookingId && String(payload.bookingId) !== String(backendBookingId)) return
+      const rawId = activeBooking?.backendId || activeBooking?.id
+      if (!rawId) return
+      if (payload.bookingId && String(payload.bookingId) !== String(rawId)) return
 
-      const detail = await frontendApi.bookingDetail(backendBookingId)
+      const detail = await frontendApi.bookingDetail(rawId)
       const nextBooking = mergeBookingDetail(activeBooking, detail)
       setLiveBooking(nextBooking)
       onBookingUpdated?.(nextBooking)
     },
   })
 
-  const serviceAddress = activeBooking
-    ? [activeBooking.address?.flat, activeBooking.address?.street, activeBooking.address?.city].filter(Boolean).join(', ')
-    : 'No booking address found'
-  const paymentLabel = activeBooking?.paymentModeLabel || (activeBooking?.paymentMode === 'online' ? 'Pay online' : 'Pay after service')
+  const serviceAddress = useMemo(() => {
+    if (!activeBooking) return 'No booking address found'
+    if (typeof activeBooking.address === 'string' && activeBooking.address.trim()) {
+      return activeBooking.address
+    }
+    const addr = activeBooking.address || activeBooking.metadata?.service_address
+    if (typeof addr === 'string' && addr.trim()) return addr
+    const parts = [addr?.flat, addr?.street, addr?.city].filter(Boolean)
+    if (parts.length > 0) return parts.join(', ')
+    return 'No booking address found'
+  }, [activeBooking])
+
+  const paymentLabel = activeBooking?.paymentModeLabel
+    || (activeBooking?.payment_method === 'cod' || activeBooking?.paymentMode === 'cod'
+      ? 'Pay after service (Cash)'
+      : activeBooking?.paymentMode === 'online' || activeBooking?.payment_method === 'razorpay'
+        ? 'Paid online'
+        : activeBooking?.paymentMode || activeBooking?.payment_method || 'Pay after service')
+
+  const bookingAmount = activeBooking?.amount != null
+    ? activeBooking.amount
+    : activeBooking?.totalPayable != null
+      ? activeBooking.totalPayable
+      : activeBooking?.metadata?.payment?.payable || 0
+
+  const bookingSlot = activeBooking?.slot || activeBooking?.scheduled_at || ''
+
+  const contactName = activeBooking?.address?.contactName || activeBooking?.metadata?.service_address?.contactName || activeBooking?.customer_name || user?.name || 'Customer'
+  const contactMobile = activeBooking?.address?.mobile || activeBooking?.metadata?.service_address?.mobile || activeBooking?.customer_phone || user?.phone || 'No mobile number'
+
+  const rawItems = (activeBooking?.items && activeBooking.items.length > 0)
+    ? activeBooking.items
+    : (activeBooking?.metadata?.items && activeBooking.metadata.items.length > 0)
+      ? activeBooking.metadata.items
+      : []
+
   const serviceItems = [
-    ...(activeBooking?.items || []),
-    ...(Number(activeBooking?.tipAmount || 0) > 0 ? [{ name: 'Professional Tip', quantity: 1, lineTotal: Number(activeBooking.tipAmount) }] : [])
+    ...rawItems.map((item) => ({
+      name: item.name || item.service_name || 'Service Item',
+      quantity: item.quantity || 1,
+      duration: item.duration || 'Standard',
+      lineTotal: item.lineTotal != null ? item.lineTotal : (item.price || 0),
+    })),
+    ...(Number(activeBooking?.tipAmount || activeBooking?.tip_amount || 0) > 0
+      ? [{ name: 'Professional Tip', quantity: 1, lineTotal: Number(activeBooking.tipAmount || activeBooking.tip_amount) }]
+      : []),
   ]
+
   const statusLabel = activeBooking?.status || 'Pending Approval'
   const otpLabel = activeBooking?.otp || 'After approval'
 
@@ -386,7 +477,7 @@ function PlaceBookingPage({
         {/* CONFIRMATION CARD */}
         <div className="rounded-lg border border-blue-100 bg-white p-4 shadow-sm">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#67B529] text-base font-black text-white mt-1">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#3F7D17] text-base font-black text-white mt-1">
               <Icon name="check" />
             </span>
             <div className="min-w-0">
@@ -413,7 +504,7 @@ function PlaceBookingPage({
               </div>
               <div className="shrink-0 text-right">
                 <p className="text-[10px] font-black uppercase tracking-wide text-[#003F86]">Total</p>
-                <p className="mt-1 text-lg sm:text-xl font-black text-[#67B529]">Rs. {formatAmount(activeBooking?.amount)}</p>
+                <p className="mt-1 text-lg sm:text-xl font-black text-[#3B7712]">Rs. {formatAmount(bookingAmount)}</p>
               </div>
             </div>
             <p className="mt-3 border-t border-blue-50 pt-3 text-[11px] sm:text-xs font-semibold text-blue-600">
@@ -437,11 +528,11 @@ function PlaceBookingPage({
                 <DetailRow
                   icon="user"
                   label="Contact Person"
-                  value={activeBooking?.address?.contactName || 'Not added'}
-                  helper={activeBooking?.address?.mobile || 'No mobile number'}
+                  value={contactName}
+                  helper={contactMobile}
                 />
-                <DetailRow icon="clock" label="Selected Slot" value={formatSlot(activeBooking?.slot)} />
-                <DetailRow icon="payment" label="Payment Method" value={paymentLabel} helper={`Payable amount: Rs. ${formatAmount(activeBooking?.amount)}`} />
+                <DetailRow icon="clock" label="Selected Slot" value={formatSlot(bookingSlot)} />
+                <DetailRow icon="payment" label="Payment Method" value={paymentLabel} helper={`Payable amount: Rs. ${formatAmount(bookingAmount)}`} />
               </div>
               <div className="grid gap-4">
                 <StatusPanel label="Booking status" tone="amber" value={statusLabel} helper="Admin approval is required before vendor assignment." />
@@ -472,7 +563,7 @@ function PlaceBookingPage({
                           Qty {item.quantity} <span className="text-blue-200">|</span> {item.duration || 'Duration not added'}
                         </p>
                       </div>
-                      <p className="rounded bg-[#EEF9E8] px-2 py-1 text-right text-xs font-black text-[#67B529] shrink-0 self-center">
+                      <p className="rounded bg-[#EEF9E8] px-2 py-1 text-right text-xs font-black text-[#3B7712] shrink-0 self-center">
                         Rs. {formatAmount(item.lineTotal)}
                       </p>
                     </div>
@@ -512,12 +603,12 @@ function PlaceBookingPage({
             <aside className="rounded-lg border border-blue-100 bg-white p-4 shadow-sm mb-10">
               <div className="flex justify-between items-center gap-3">
                 <span className="text-[13px] font-black text-[#003F86]">Total Amount</span>
-                <span className="text-lg font-black text-[#67B529]">Rs. {formatAmount(activeBooking?.amount)}</span>
+                <span className="text-lg font-black text-[#3B7712]">Rs. {formatAmount(bookingAmount)}</span>
               </div>
               <p className="mt-2 text-[10px] sm:text-[11px] font-semibold leading-relaxed text-blue-600">
                 Browser location is only for convenience. Vendor will visit the selected service address.
               </p>
-              <button className="mt-4 w-full rounded-md bg-[#67B529] px-4 py-2.5 text-[13px] font-black text-white hover:bg-[#5CA827] active:scale-95 transition-transform" onClick={onOpenProfile} type="button">
+              <button className="mt-4 w-full rounded-md bg-[#3F7D17] px-4 py-2.5 text-[13px] font-black text-white hover:bg-[#5CA827] active:scale-95 transition-transform" onClick={onOpenProfile} type="button">
                 Track in profile
               </button>
               <button className="mt-2.5 w-full rounded-md border border-blue-200 px-4 py-2.5 text-[13px] font-black text-[#003F86] hover:bg-blue-50 active:scale-95 transition-transform" onClick={onShowServices} type="button">

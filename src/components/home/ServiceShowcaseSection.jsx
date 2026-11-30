@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { thumbImg } from '../../utils/thumbnails'
 
 function ServiceShowcaseSection({
   buttonText = 'View All',
@@ -94,9 +95,9 @@ function ServiceShowcaseSection({
             >
               {/* Card Image */}
               <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-neutral-100">
-                <img
+                <img decoding="async"
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  src={item.image}
+                  src={item.image} {...thumbImg(item.image, 240)}
                   alt={item.title}
                   loading="lazy"
                 />
@@ -127,7 +128,7 @@ function ServiceShowcaseSection({
                     {item.price}
                   </span>
                   {item.originalPrice && (
-                    <span className="text-[13px] font-normal text-[#888888] line-through">
+                    <span className="text-[13px] font-normal text-[#6B6B6B] line-through">
                       {item.originalPrice}
                     </span>
                   )}

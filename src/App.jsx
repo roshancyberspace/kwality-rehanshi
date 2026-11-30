@@ -1,30 +1,31 @@
 import { useEffect, useState, lazy, Suspense } from 'react'
 import Toast from './components/common/Toast'
-import AuthModal from './components/auth/AuthModal'
-import MobileTabletGuestAuthBottomSheet from './components/auth/MobileTabletGuestAuthBottomSheet'
+import { LazyAuthModal as AuthModal, LazyGuestAuthSheet as MobileTabletGuestAuthBottomSheet } from './components/auth/LazyAuth'
+
 import FloatingCart from './components/layout/FloatingCart'
+import { setFooterServices } from './components/layout/footerServicesStore'
 import { addPackageToCart, getCartItemKey } from './components/services/ServiceCartUtils'
 import { COUPON_STORAGE_KEY, TIP_STORAGE_KEY } from './utils/checkoutPricing'
-import { frontendApi } from './services/frontendApi'
+import { frontendApi, isOptionOnlyPackage } from './services/frontendApi'
 import { adminApi } from './services/adminApi'
 import { vendorApi } from './services/vendorApi'
 import { broadcastRealtimeRefresh } from './utils/realtime'
-import CartPage from './pages/checkout/CartPage'
-import ContactPage from './pages/contact/ContactPage'
+import useAdminBookingAlerts from './hooks/useAdminBookingAlerts'
+const CartPage = lazy(() => import('./pages/checkout/CartPage'))
+const ContactPage = lazy(() => import('./pages/contact/ContactPage'))
 import HomePage from './pages/home/HomePage'
-import PlaceBookingPage from './pages/booking/PlaceBookingPage'
-import InvoicePage from './pages/profile/InvoicePage'
-import ProfilePage from './pages/profile/ProfilePage'
-import ServiceDetailPage from './pages/services/ServiceDetailPage'
-import ServicesPage from './pages/services/ServicesPage'
-import BecomeServiceProviderPage from './pages/vendor/BecomeServiceProviderPage'
-import PublicVendorMembershipPage from './pages/vendor/PublicVendorMembershipPage'
-import StaffLoginPage from './pages/staff/StaffLoginPage'
-import PrivacyPolicyPage from './pages/legal/PrivacyPolicyPage'
-import TermsAndConditionPage from './pages/legal/TermsAndConditionPage'
-import ItemRateListPage from './pages/services/ItemRateListPage'
-import VendorAccountDeletionPage from './pages/legal/VendorAccountDeletionPage'
-
+const PlaceBookingPage = lazy(() => import('./pages/booking/PlaceBookingPage'))
+const InvoicePage = lazy(() => import('./pages/profile/InvoicePage'))
+const ProfilePage = lazy(() => import('./pages/profile/ProfilePage'))
+const ServiceDetailPage = lazy(() => import('./pages/services/ServiceDetailPage'))
+const ServicesPage = lazy(() => import('./pages/services/ServicesPage'))
+const BecomeServiceProviderPage = lazy(() => import('./pages/vendor/BecomeServiceProviderPage'))
+const PublicVendorMembershipPage = lazy(() => import('./pages/vendor/PublicVendorMembershipPage'))
+const StaffLoginPage = lazy(() => import('./pages/staff/StaffLoginPage'))
+const PrivacyPolicyPage = lazy(() => import('./pages/legal/PrivacyPolicyPage'))
+const TermsAndConditionPage = lazy(() => import('./pages/legal/TermsAndConditionPage'))
+const ItemRateListPage = lazy(() => import('./pages/services/ItemRateListPage'))
+const VendorAccountDeletionPage = lazy(() => import('./pages/legal/VendorAccountDeletionPage'))
 const CheckoutPage = lazy(() => import('./pages/checkout/CheckoutPage'))
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'))
 const CustomerDetailsPage = lazy(() => import('./pages/admin/CustomerDetailsPage'))
@@ -33,6 +34,8 @@ const PartnerEditPage = lazy(() => import('./pages/admin/PartnerEditPage'))
 const VendorDashboardPage = lazy(() => import('./pages/vendor/VendorDashboardPage'))
 import { toAppRoutePath, toBrowserPath } from './config/urls'
 import { askAppConfirmation } from './utils/feedback'
+import { isBodyScrollLocked } from './utils/modalScrollLock'
+import { buildChatbotSlots, readChatbotCheckout, saveChatbotCheckout, saveChatbotSlots } from './utils/chatbotCheckout'
 import { resolveServiceBySlug, slugify } from './utils/slugs'
 
 const routes = {
@@ -42,6 +45,7 @@ const routes = {
   checkout: '/checkout',
   contact: '/contact',
   placeBooking: '/place-booking',
+  bookingConfirmation: '/booking-confirmation',
   profile: '/profile',
   admin: '/admin',
   staffLogin: '/staff-login',
@@ -110,7 +114,7 @@ const isDesktopViewport = () => (
   typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
 )
 
-function App() {
+function AppRoutes() {
   const [path, setPath] = useState(() => toAppRoutePath())
   const [cart, setCart] = useState(() => readGuestCartSnapshot())
   const [customerSession, setCustomerSession] = useState(() => {
@@ -143,7 +147,9 @@ function App() {
     return null
   })
   const [locationLabel, setLocationLabel] = useState(() => window.sessionStorage.getItem('customerLocationLabel') || defaultLocationLabel)
-  const [latestBooking, setLatestBooking] = useState(null)
+  const [latestBooking, setLatestBooking] = useState(() => (
+    parseStorageJson(window.sessionStorage, 'latestBooking', null)
+  ))
   const [savedAddresses, setSavedAddresses] = useState([])
   const [globalSearchQuery, setGlobalSearchQuery] = useState('')
   const [selectedSearchPackage, setSelectedSearchPackage] = useState('')
@@ -153,6 +159,10 @@ function App() {
   const [isGuestCartAuthOpen, setIsGuestCartAuthOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const liveServices = frontendData?.services || []
+  // Footer on every page lists these main services.
+  useEffect(() => {
+    if (frontendData?.services) setFooterServices(frontendData.services)
+  }, [frontendData?.services])
   const liveCategories = frontendData?.categories?.length
     ? frontendData.categories.map((category) => ({
       ...category,
@@ -168,7 +178,7 @@ function App() {
     : {}
 
   const searchSuggestions = Object.entries(livePackageGroups).flatMap(([categoryId, packages]) =>
-    packages.map((item) => {
+    packages.filter((item) => !isOptionOnlyPackage(item)).map((item) => {
       const parentService = liveServices.find((s) => String(s.id) === String(item.service_id))
       const subServiceList = parentService?.sub_services || parentService?.subServices || []
       const parentSubService = subServiceList.find((sub) => String(sub.id) === String(item.sub_service_id))
@@ -239,6 +249,42 @@ function App() {
     setToast(`${item.name} added to cart`)
   }
 
+  // The AI chatbot hands a later-date booking to the normal checkout (online payment): put its services in the cart.
+  // The chatbot hands over its cart, and (newer bot) the name, phone, address and slot it collected: the cart is
+  // replaced by the chat's services and checkout opens with everything filled in; only OTP login and payment remain.
+  const addChatbotItemsToCart = (items = [], details = null) => {
+    const packages = frontendData?.servicePackages || []
+    const buildCart = (startCart) => items.reduce((nextCart, { id, quantity }) => {
+      const pkg = packages.find((item) => String(item.id) === String(id))
+      if (!pkg) return nextCart
+      const parentService = liveServices.find((service) => String(service.id) === String(pkg.service_id))
+      const cartItem = { ...pkg, serviceName: pkg.serviceName || parentService?.name || '' }
+      let updated = nextCart
+      for (let count = 0; count < Math.max(1, Number(quantity) || 1); count += 1) {
+        updated = addPackageToCart(updated, cartItem)
+      }
+      return updated
+    }, startCart)
+
+    if (!details) {
+      setCart((current) => buildCart(current))
+      setToast('Services added to cart from AI assistant')
+      navigate(routes.cart)
+      return
+    }
+
+    const nextCart = buildCart([])
+    if (!nextCart.length) {
+      setToast('These services are no longer available. Please choose them again.')
+      return
+    }
+    setCart(nextCart)
+    saveChatbotSlots(buildChatbotSlots(nextCart, details))
+    saveChatbotCheckout(details)
+    setToast(currentUser ? 'Your booking details are filled in. Choose a payment method to confirm.' : 'Verify your mobile number with the OTP to continue.')
+    navigate(routes.checkout)
+  }
+
   const reorderProfileOrder = (order) => {
     const packageItems = Object.values(livePackageGroups).flat()
     const sourceItems = order.reorderItems?.length
@@ -303,6 +349,7 @@ function App() {
 
     const session = customerSession
     window.localStorage.removeItem('customer_jwt')
+    frontendApi.clearCustomerWalletCache()
     window.localStorage.removeItem('customer_user')
     setCustomerSession(null)
     setCurrentUser(null)
@@ -384,9 +431,13 @@ function App() {
   }
 
   const placeBooking = async (booking) => {
-    const savedBooking = await frontendApi.createBooking(booking.apiPayload)
+    // Razorpay bookings are already created server-side once the payment is verified.
+    const savedBooking = booking.savedBooking || await frontendApi.createBooking(booking.apiPayload)
+    // A wallet payment changed the balance: the next page must load it fresh.
+    frontendApi.clearCustomerWalletCache()
     const nextBooking = {
       ...booking.summary,
+      amount: savedBooking.amount != null ? Number(savedBooking.amount) : (booking.summary?.totalPayable || booking.summary?.amount),
       backendId: savedBooking.id,
       bookingNo: savedBooking.booking_no,
       createdAt: savedBooking.created_at,
@@ -396,21 +447,40 @@ function App() {
       tipAmount: Number(savedBooking.tip_amount || booking.apiPayload.tip_amount || 0),
       timeline: savedBooking.timeline || booking.apiPayload.timeline || [],
       updatedAt: savedBooking.updated_at,
+      metadata: {
+        ...(booking.summary?.metadata || {}),
+        ...(savedBooking.metadata || {}),
+      },
     }
 
     setLatestBooking(nextBooking)
+    try {
+      window.sessionStorage.setItem('latestBooking', JSON.stringify(nextBooking))
+    } catch {}
     setCart([])
     window.localStorage.removeItem(TIP_STORAGE_KEY)
     window.localStorage.removeItem(COUPON_STORAGE_KEY)
     window.localStorage.removeItem('rehanshi_selected_slots')
     setToast('Booking placed successfully')
     broadcastRealtimeRefresh({ bookingId: savedBooking.id, source: 'customer-created-booking', targets: ['admin', 'customer'] })
-    navigate(routes.placeBooking)
+    navigate(routes.bookingConfirmation)
   }
 
   const updateLatestBooking = (booking) => {
     setLatestBooking(booking)
-    window.sessionStorage.setItem('latestBooking', JSON.stringify(booking))
+    try {
+      window.sessionStorage.setItem('latestBooking', JSON.stringify(booking))
+    } catch {}
+  }
+
+  // Always re-read the list from the API; the server is the source of truth, not what is cached in state/storage.
+  const refreshSavedAddresses = async (keep = null) => {
+    if (!currentUser?.id) return []
+    const addresses = await frontendApi.savedAddresses(currentUser.id)
+    // A just-created address stays in the list even if the list call is answered by a lagging replica.
+    const merged = keep && !addresses.some((item) => String(item.id) === String(keep.id)) ? [...addresses, keep] : addresses
+    setSavedAddresses(merged)
+    return merged
   }
 
   const addSavedAddress = async (address) => {
@@ -418,8 +488,13 @@ function App() {
       ...address,
       customerProfileId: currentUser?.id,
     })
-    setSavedAddresses((current) => [...current, savedAddress])
+    setSavedAddresses((current) => [...current.filter((item) => String(item.id) !== String(savedAddress.id)), savedAddress])
     setToast('Address saved')
+    try {
+      await refreshSavedAddresses(savedAddress)
+    } catch {
+      // The new address is already in state; the next refresh will reconcile.
+    }
     return savedAddress
   }
 
@@ -469,7 +544,7 @@ function App() {
     }
 
     const normalizedQuery = trimmedQuery.toLowerCase()
-    const packageMatch = Object.values(livePackageGroups).flat().find((item) =>
+    const packageMatch = Object.values(livePackageGroups).flat().filter((item) => !isOptionOnlyPackage(item)).find((item) =>
       [item.name, item.description, ...(item.included || []), ...(item.highlights || [])]
         .join(' ')
         .toLowerCase()
@@ -554,32 +629,66 @@ function App() {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
+  // Page-wide scroll lock while a modal is on screen, and self-healing when none is: a lock (class or inline
+  // overflow) left behind by a modal that closed oddly would otherwise freeze scrolling and taps everywhere.
   useEffect(() => {
-    const checkModalState = () => {
-      const modalElements = document.querySelectorAll(
-        '[role="dialog"], [aria-modal="true"], .swal2-shown, .animate-modal-fade, .animate-modal-fade-in, [data-modal-open="true"]'
-      )
-      const hasModal = modalElements.length > 0 || document.body.classList.contains('swal2-shown')
-      if (hasModal) {
-        if (!document.body.classList.contains('modal-open')) {
-          document.body.classList.add('modal-open')
-          document.documentElement.classList.add('modal-open')
-        }
-      }
+    const isShown = (element) => {
+      const style = window.getComputedStyle(element)
+      if (style.display === 'none' || style.visibility === 'hidden') return false
+      const rect = element.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0
     }
 
-    const observer = new MutationObserver(() => {
-      checkModalState()
-    })
+    const checkModalState = () => {
+      // Elements marked data-scroll-lock-ignore (e.g. the chatbot panel) manage their own scroll lock.
+      const hasModal = document.body.classList.contains('swal2-shown') || [...document.querySelectorAll(
+        '[role="dialog"], [aria-modal="true"], .animate-modal-fade, .animate-modal-fade-in, [data-modal-open="true"]'
+      )].some((element) => !element.hasAttribute('data-scroll-lock-ignore') && isShown(element))
+      const root = document.documentElement
+      const isLocked = document.body.classList.contains('modal-open') || root.classList.contains('modal-open')
 
+      if (hasModal) {
+        if (!isLocked) {
+          document.body.classList.add('modal-open')
+          root.classList.add('modal-open')
+        }
+        return
+      }
+
+      if (isBodyScrollLocked()) return
+      if (isLocked) {
+        document.body.classList.remove('modal-open')
+        root.classList.remove('modal-open')
+      }
+      if (document.body.style.overflow === 'hidden') document.body.style.overflow = ''
+      if (root.style.overflow === 'hidden') root.style.overflow = ''
+    }
+
+    // Many style/class changes happen per frame (carousels, animations): check at most once per frame.
+    let frame = 0
+    const scheduleCheck = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        checkModalState()
+      })
+    }
+
+    const observer = new MutationObserver(scheduleCheck)
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['class', 'style'],
     })
+    window.addEventListener('popstate', scheduleCheck)
+    scheduleCheck()
 
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('popstate', scheduleCheck)
+      window.cancelAnimationFrame(frame)
+    }
   }, [])
 
   useEffect(() => {
@@ -746,6 +855,9 @@ function App() {
 
     if (!currentUser?.id) return undefined
 
+    // Warm the wallet cache so checkout can show the balance right away.
+    frontendApi.customerWallet(currentUser.name, currentUser.id).catch(() => {})
+
     frontendApi.savedAddresses(currentUser.id)
       .then((addresses) => {
         if (!ignore) setSavedAddresses(addresses)
@@ -777,6 +889,7 @@ function App() {
     locationLabel,
     savedAddresses,
     onAddSavedAddress: addSavedAddress,
+    onRefreshSavedAddresses: refreshSavedAddresses,
     onUpdateSavedAddress: updateSavedAddress,
     onDeleteSavedAddress: deleteSavedAddress,
     onGlobalSearch: handleGlobalSearch,
@@ -789,11 +902,15 @@ function App() {
       navigate(routes.becomeProvider)
     },
     onOpenCart: () => navigate(routes.cart),
+    onChatbotCheckout: addChatbotItemsToCart,
     onShowServices: showAllServices,
     onClearSearch: clearGlobalSearch,
     searchSuggestions,
     user: currentUser,
   }
+
+  // Booking sound + system notification on every admin page, even in a background/minimized tab.
+  useAdminBookingAlerts(Boolean(currentAdmin) && path.startsWith('/admin'))
 
   const mobileBottomNav = (
     <FloatingCart
@@ -898,7 +1015,9 @@ function App() {
           onOpenProfile={() => navigate(routes.profile)}
           onRequireLogin={requireCartLogin}
 
+          onAddToCart={addToCart}
           onUpdateQuantity={updateCartQuantity}
+          servicePackages={frontendData?.servicePackages || []}
         />
         {/* Desktop: existing AuthModal only */}
         {isProtectedLoginOpen && !currentUser && isDesktopViewport() && (
@@ -953,6 +1072,8 @@ function App() {
         {isProtectedLoginOpen && !currentUser && (
           <AuthModal
             defaultMode="login"
+            initialLogin={readChatbotCheckout()?.phone || ''}
+            initialName={readChatbotCheckout()?.name || ''}
             onClose={() => setIsProtectedLoginOpen(false)}
             onLogin={async (payload) => {
               await loginUser(payload)
@@ -1043,9 +1164,16 @@ function App() {
     )
   }
 
-  if (path === routes.placeBooking) {
+  if (
+    path === routes.bookingConfirmation ||
+    path === routes.placeBooking ||
+    path === '/booking-confirmation' ||
+    path === '/place-booking' ||
+    path.startsWith('/booking-confirmation') ||
+    path.startsWith('/place-booking')
+  ) {
     return (
-      <>
+      <Suspense fallback={<div className="flex h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-4 border-[#003F86] border-t-transparent" /></div>}>
         <PlaceBookingPage
           {...commonProps}
           booking={latestBooking}
@@ -1053,11 +1181,11 @@ function App() {
           onOpenCart={() => navigate(routes.cart)}
           onOpenProfile={() => navigate(routes.profile)}
           onBookingUpdated={updateLatestBooking}
-
+          onShowServices={() => navigate(routes.services)}
         />
         <Toast message={toast} />
         {mobileBottomNav}
-      </>
+      </Suspense>
     )
   }
 
@@ -1138,7 +1266,9 @@ function App() {
     )
   }
 
-  if (path === routes.admin) {
+  // /admin/service-packages/new and /admin/service-packages/:id/edit stay inside the admin dashboard (full-page form).
+  const packageEditorMatch = path.split('?')[0].match(/^\/admin\/service-packages\/(?:(new)|(\d+)\/edit)\/?$/)
+  if (path === routes.admin || packageEditorMatch) {
     if (!currentAdmin) {
       return (
         <>
@@ -1166,6 +1296,9 @@ function App() {
         onOpenVendor={() => navigate(routes.vendor)}
         onOpenPartnerDetails={(partnerId) => navigate(`/admin/partners/${partnerId}`)}
         onOpenPartnerEdit={(partnerId) => navigate(`/admin/partners/${partnerId}/edit`)}
+        onOpenPackageEditor={(packageId) => navigate(packageId ? `/admin/service-packages/${packageId}/edit` : '/admin/service-packages/new')}
+        onClosePackageEditor={() => navigate(routes.admin)}
+        packageRoute={packageEditorMatch ? (packageEditorMatch[1] ? { mode: 'new' } : { mode: 'edit', id: packageEditorMatch[2] }) : null}
       />
       </Suspense>
     )
@@ -1192,9 +1325,12 @@ function App() {
     return (
       <Suspense fallback={<div className="flex h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-4 border-[#003F86] border-t-transparent" /></div>}>
         <CustomerDetailsPage
+          adminProfile={currentAdmin}
           customerId={customerId}
           onBackAdmin={() => navigate(routes.admin)}
           onBackHome={() => navigate(routes.home)}
+          onLogout={logoutAdmin}
+          onTabChange={openAdminTab}
         />
         <Toast message={toast} />
       </Suspense>
@@ -1333,6 +1469,15 @@ function App() {
       <Toast message={toast} />
       {mobileBottomNav}
     </>
+  )
+}
+
+// Pages other than Home are lazy chunks, so the first visit only downloads what the landing page needs.
+function App() {
+  return (
+    <Suspense fallback={<div className="flex h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-4 border-[#003F86] border-t-transparent" /></div>}>
+      <AppRoutes />
+    </Suspense>
   )
 }
 

@@ -125,7 +125,7 @@ class CouponDiscountResolver
             };
 
             if ($matches) {
-                $eligible += ((float) $package->price) * $quantity;
+                $eligible += ((float) app(PackageBuilder::class)->linePrice($package, $item)['price']) * $quantity;
             }
         }
 

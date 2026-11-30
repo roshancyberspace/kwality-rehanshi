@@ -67,7 +67,9 @@ class WalletTransactionController extends CrudController
                 $term = '%'.$request->string('q').'%';
                 $inner->where('transaction_no', 'like', $term)
                     ->orWhere('booking_no', 'like', $term)
-                    ->orWhere('type', 'like', $term);
+                    ->orWhere('type', 'like', $term)
+                    ->orWhereIn('customer_profile_id', CustomerProfile::query()->where('name', 'like', $term)->select('id'))
+                    ->orWhereIn('partner_id', Partner::query()->where('name', 'like', $term)->select('id'));
             });
         }
 
@@ -75,7 +77,7 @@ class WalletTransactionController extends CrudController
 
         $perPageParam = $request->input('per_page');
         if ($perPageParam === 'all' || (int) $perPageParam === -1 || $request->boolean('all')) {
-            $items = $query->get();
+            $items = $this->withHolderNames($query->get());
             return response()->json([
                 'data' => $items,
                 'total' => $items->count(),
@@ -85,7 +87,25 @@ class WalletTransactionController extends CrudController
             ]);
         }
 
-        return response()->json($query->paginate(max(1, (int) $request->integer('per_page', 25))));
+        $page = $query->paginate(max(1, (int) $request->integer('per_page', 25)));
+        $page->setCollection($this->withHolderNames($page->getCollection()));
+
+        return response()->json($page);
+    }
+
+    /**
+     * Adds holder_name (the customer's or vendor's name) to each row, with one lookup per wallet type.
+     */
+    private function withHolderNames($transactions)
+    {
+        $customers = CustomerProfile::query()->whereIn('id', $transactions->pluck('customer_profile_id')->filter()->unique())->pluck('name', 'id');
+        $partners = Partner::query()->whereIn('id', $transactions->pluck('partner_id')->filter()->unique())->pluck('name', 'id');
+
+        return $transactions->each(function ($transaction) use ($customers, $partners) {
+            $transaction->setAttribute('holder_name', $transaction->wallet_type === 'Vendor'
+                ? ($partners[$transaction->partner_id] ?? null)
+                : ($customers[$transaction->customer_profile_id] ?? null));
+        });
     }
 
     public function store(Request $request)
@@ -117,6 +137,10 @@ class WalletTransactionController extends CrudController
             $transaction = WalletTransaction::findOrFail($id);
             $oldPartnerId = $transaction->partner_id;
             $oldCustomerId = $transaction->customer_profile_id;
+            // Record any balance not backed by transactions first, so the rebuild below keeps it.
+            if ($oldCustomerId) {
+                app(WalletManager::class)->reconcileCustomerOpeningBalance($oldCustomerId);
+            }
             $data = $this->hydrateFromBooking($this->validatedData($request));
             unset($data['entry_for']);
             $transaction->update($data);
@@ -135,6 +159,9 @@ class WalletTransactionController extends CrudController
             $transaction = WalletTransaction::findOrFail($id);
             $partnerId = $transaction->partner_id;
             $customerId = $transaction->customer_profile_id;
+            if ($customerId) {
+                app(WalletManager::class)->reconcileCustomerOpeningBalance($customerId);
+            }
             $transaction->delete();
             $this->rebuildAffectedWallets($partnerId, $customerId);
         });

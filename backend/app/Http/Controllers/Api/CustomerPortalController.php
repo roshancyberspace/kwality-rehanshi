@@ -58,6 +58,24 @@ class CustomerPortalController extends Controller
             })
             ->values();
 
+        // Expose the assigned vendor's number only for this customer's own active booking.
+        // Their profile photo is shown on the booking card too (same rule).
+        $partners = \App\Models\Partner::query()
+            ->whereIn('id', $bookings->pluck('partner_id')->filter()->unique()->all())
+            ->get(['id', 'phone', 'metadata', 'documents'])
+            ->keyBy('id');
+
+        $bookings = $bookings->map(function (Booking $booking) use ($partners) {
+            $isClosed = preg_match('/cancel|reject|complete/i', (string) $booking->status) === 1;
+            $partner = ($booking->partner_id && ! $isClosed) ? $partners->get($booking->partner_id) : null;
+            $booking->setAttribute('partner_phone', $partner?->phone);
+            foreach (\App\Support\BookingPartnerPhoto::fields($partner) as $key => $value) {
+                $booking->setAttribute($key, $value);
+            }
+
+            return $booking;
+        });
+
         return response()->json(['data' => $bookings]);
     }
 

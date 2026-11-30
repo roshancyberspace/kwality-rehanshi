@@ -149,7 +149,7 @@ function StaffLoginPage({
           <div>
             {/* Logo */}
             <button className="mb-6 inline-flex flex-col items-start transition hover:opacity-90" onClick={onBackHome} type="button">
-              <img alt="KwalityCare" className="h-14 w-auto object-contain xl:h-16" src="/white-logo.png" />
+              <img alt="KwalityCare" className="h-14 w-auto object-contain xl:h-16" src="/white-logo.webp" width="440" height="158" />
             </button>
 
             {/* Portal Badge */}
@@ -250,7 +250,7 @@ function StaffLoginPage({
           {/* Mobile Top Header */}
           <div className="mb-4 flex items-center justify-between lg:hidden">
             <button className="inline-flex max-w-[65%]" onClick={onBackHome} type="button">
-              <img alt="KwalityCare" className="h-12 w-auto object-contain object-left sm:h-14" src="/logo2.png" />
+              <img alt="KwalityCare" className="h-12 w-auto object-contain object-left sm:h-14" src="/logo2.webp" width="440" height="154" />
             </button>
             <button
               className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-500 transition-colors hover:text-[#003F86]"
@@ -333,8 +333,8 @@ function StaffLoginPage({
               </button>
             </Field>
 
-            <div className="flex min-h-[24px] items-center justify-between gap-2 pt-0.5">
-              <label className="group flex cursor-pointer items-center gap-2 select-none">
+            <div className="flex min-h-[24px] items-start justify-between gap-2 pt-0.5">
+              <label className="group flex h-6 cursor-pointer items-center gap-2 select-none">
                 <input
                   checked={rememberMe}
                   className="peer sr-only"
@@ -344,12 +344,12 @@ function StaffLoginPage({
                 <span className="grid h-4 w-4 place-items-center rounded-md border border-slate-400 bg-white transition group-has-[:checked]:border-[#003F86] group-has-[:checked]:bg-[#003F86]">
                   <CheckIcon className="h-2.5 w-2.5 text-white opacity-0 transition group-has-[:checked]:opacity-100" />
                 </span>
-                <span className="text-[12px] font-semibold text-slate-600 transition group-hover:text-slate-900">
+                <span className="text-[13.5px] font-semibold text-slate-600 transition group-hover:text-slate-900">
                   Remember me
                 </span>
               </label>
               {mode === 'vendor' ? (
-                <div className="flex flex-col items-end gap-0.5">
+                <div className="flex flex-col items-end gap-4">
                   <button
                     className="text-[12px] font-bold text-[#003F86] transition hover:text-[#67B529] whitespace-nowrap"
                     onClick={() => setForgotOpen(true)}
@@ -392,23 +392,15 @@ function StaffLoginPage({
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="relative my-3.5 flex items-center justify-center">
-            <div className="w-full border-t border-slate-200" />
-            <span className="absolute bg-[var(--brand-page)] px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-              OR
-            </span>
-          </div>
-
           {/* Security Banner */}
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/90 px-3.5 py-2 text-[11.5px] font-semibold text-emerald-800 shadow-sm">
+          <div className="mt-3.5 flex items-center justify-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/90 px-3.5 py-2 text-[11.5px] font-semibold text-emerald-800 shadow-sm">
             <ShieldCheckIcon className="h-4 w-4 shrink-0 text-emerald-600" />
             <span>Secure access protected by KwalityCare</span>
           </div>
 
           {/* Mobile Bottom Feature Chips & Tagline */}
           <div className="mt-5 flex flex-col items-center sm:hidden">
-            <div className="grid w-full grid-cols-4 gap-1.5 border-t border-slate-200/80 pt-3">
+            <div className="hidden w-full grid-cols-4 gap-1.5 border-t border-slate-200/80 pt-3">
               <div className="flex flex-col items-center rounded-xl bg-slate-100/80 p-1.5 text-center">
                 <div className="mb-1 grid h-6 w-6 place-items-center rounded-lg bg-blue-100 text-blue-600">
                   <CalendarIcon className="h-3 w-3" />

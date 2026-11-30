@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { buildBackendUrl } from '../../config/urls'
 
 const getInitials = (name = '') => {
@@ -11,34 +12,90 @@ const getInitials = (name = '') => {
   return initials || 'GU'
 }
 
-function DetailRow({ label, value }) {
+// Icon + label + value row for the desktop card (email, location).
+function InfoRow({ icon, label, value }) {
   return (
-    <div className="min-w-0">
-      <p className="text-xs font-bold uppercase tracking-wider text-blue-700/80">{label}</p>
-      <p className="mt-1 truncate text-sm font-semibold text-[#003F86]">{value || 'Not added'}</p>
+    <div className="flex items-start gap-3">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-[#003F86]">
+        <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">{icon}</svg>
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+        <p className="line-clamp-2 break-words text-sm font-medium leading-snug text-slate-800">{value}</p>
+      </div>
     </div>
   )
 }
 
-function AvatarButton({ initials, isUploading, onChangeProfilePicture, user }) {
-  const profileImage = buildBackendUrl(user?.metadata?.profile_picture || user?.metadata?.avatar_url || user?.avatar_url || user?.image || '')
-
+// One action row (icon, label, chevron). Text sizes sit on spans: the global button font reset beats text-* on buttons.
+function MenuButton({ danger = false, icon, label, onClick }) {
   return (
     <button
+      className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition ${danger ? 'text-rose-600 hover:bg-rose-50' : 'text-slate-700 hover:bg-slate-50'}`}
+      onClick={onClick}
+      type="button"
+    >
+      <svg aria-hidden="true" className="h-[18px] w-[18px] shrink-0" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">{icon}</svg>
+      <span className="flex-1 text-sm font-semibold">{label}</span>
+      {danger ? null : (
+        <svg aria-hidden="true" className="h-4 w-4 text-slate-300" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+      )}
+    </button>
+  )
+}
+
+// sizeClass sizes the photo circle; badgeClass sizes and places the pencil badge on its edge.
+function AvatarButton({
+  badgeClass = 'bottom-0 right-0 h-6 w-6 lg:h-5 lg:w-5',
+  initials,
+  isUploading,
+  onChangeProfilePicture,
+  sizeClass = 'h-16 w-16 text-xl ring-1 ring-white/40 lg:h-14 lg:w-14 lg:text-base',
+  user,
+}) {
+  const profileImage = buildBackendUrl(user?.metadata?.profile_picture || user?.metadata?.avatar_url || user?.avatar_url || user?.image || '')
+  // Tracked per URL so a newly uploaded picture shows the loader again until it has loaded.
+  const [loadedSrc, setLoadedSrc] = useState('')
+  const [failedSrc, setFailedSrc] = useState('')
+  const hasImage = Boolean(profileImage) && failedSrc !== profileImage
+  const isImageLoading = hasImage && loadedSrc !== profileImage
+  const showSpinner = isUploading || isImageLoading
+
+  return (
+    // The circle clips the photo; the pencil badge sits outside it so it is never cut off.
+    <button
       aria-label="Update profile picture"
-      className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-full bg-white text-xl font-black text-[#003F86] ring-1 ring-white/40 lg:h-14 lg:w-14 lg:text-base"
+      className="group relative shrink-0 rounded-full"
       disabled={isUploading}
       onClick={onChangeProfilePicture}
       title="Update profile picture"
       type="button"
     >
-      {profileImage ? (
-        <img alt="" className="h-full w-full object-cover" src={profileImage} />
+      <span className={`relative block overflow-hidden rounded-full bg-white font-black text-[#003F86] ${sizeClass}`}>
+      {hasImage ? (
+        <img
+          alt=""
+          className={`h-full w-full object-cover transition-opacity duration-300 ${isImageLoading ? 'opacity-0' : 'opacity-100'}`}
+          decoding="async"
+          onError={() => setFailedSrc(profileImage)}
+          onLoad={() => setLoadedSrc(profileImage)}
+          // A cached image can finish before React attaches onLoad, so check it once mounted.
+          ref={(image) => {
+            if (image?.complete && image.naturalWidth > 0 && loadedSrc !== profileImage) setLoadedSrc(profileImage)
+          }}
+          src={profileImage}
+        />
       ) : (
         <span className="grid h-full w-full place-items-center">{initials}</span>
       )}
-      <span className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-full bg-[#003F86] text-white ring-2 ring-white lg:h-5 lg:w-5">
-        <svg aria-hidden="true" className="h-3.5 w-3.5 lg:h-3 lg:w-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" viewBox="0 0 24 24">
+      {showSpinner && (
+        <span aria-label="Loading profile picture" className="absolute inset-0 grid place-items-center bg-slate-100" role="status">
+          <span className="h-6 w-6 animate-spin rounded-full border-[3px] border-[#003F86]/20 border-t-[#003F86] lg:h-5 lg:w-5" />
+        </span>
+      )}
+      </span>
+      <span className={`absolute grid place-items-center rounded-full bg-[#003F86] text-white shadow-md ring-2 ring-white transition group-hover:bg-[#0054A6] ${badgeClass}`}>
+        <svg aria-hidden="true" className="h-[55%] w-[55%]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" viewBox="0 0 24 24">
           <path d="M12 20h9" />
           <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
         </svg>
@@ -52,73 +109,79 @@ function ProfileSidebar({ isProfilePictureUploading, locationLabel, onChangeProf
 
   return (
     <aside className="h-fit lg:sticky lg:top-28">
-      {/* Desktop card */}
-      <div className="hidden overflow-hidden rounded-xl border border-blue-100 bg-white shadow-sm lg:block">
-        <div className="bg-[#003F86] px-4 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <AvatarButton initials={initials} isUploading={isProfilePictureUploading} onChangeProfilePicture={onChangeProfilePicture} user={user} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <h2 className="truncate text-base font-bold leading-tight">{user.name}</h2>
-                <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white/90">
-                  {user.status || 'Active'}
-                </span>
-              </div>
-              <p className="mt-1 truncate text-sm text-white/75">{user.phone || 'Phone not added'}</p>
-            </div>
-          </div>
+      {/* Desktop card: cover strip with the photo overlapping it, details centred, actions as a menu. */}
+      <div className="hidden overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm lg:block">
+        <div className="h-20 bg-gradient-to-br from-[#003F86] via-[#0A4F9E] to-[#1E6FD9]" />
+
+        <div className="-mt-11 flex flex-col items-center px-4 text-center">
+          <AvatarButton
+            initials={initials}
+            isUploading={isProfilePictureUploading}
+            onChangeProfilePicture={onChangeProfilePicture}
+            badgeClass="bottom-0.5 right-0.5 h-7 w-7"
+            sizeClass="h-[84px] w-[84px] text-2xl ring-4 ring-white shadow-md"
+            user={user}
+          />
+          <h2 className="mt-2.5 max-w-full truncate text-lg font-bold leading-tight text-slate-900">{user.name || 'User'}</h2>
+          <p className="mt-0.5 text-sm font-medium text-slate-500">{user.phone || 'Phone not added'}</p>
+          <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#EEF9E8] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#3B7712]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#67B529]" />
+            {user.status || 'Active'}
+          </span>
         </div>
 
-        <div className="space-y-3.5 p-4">
-          <DetailRow label="Email" value={user.email} />
-
-          {locationLabel ? (
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-700/80">Location</p>
-              <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug text-slate-700">{locationLabel}</p>
+        {/* Counts */}
+        <div className="mx-4 mt-4 grid grid-cols-3 divide-x divide-blue-100 rounded-xl bg-[#F6FBFF] py-2.5">
+          {[
+            ['Orders', stats.orders],
+            ['Addresses', stats.addresses],
+            ['Reviews', stats.reviews],
+          ].map(([label, value]) => (
+            <div className="min-w-0 text-center" key={label}>
+              <p className="text-lg font-bold leading-tight text-[#003F86]">{value ?? 0}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-slate-500">{label}</p>
             </div>
+          ))}
+        </div>
+
+        {/* Contact details */}
+        <div className="mt-3 space-y-2.5 px-4">
+          <InfoRow
+            icon={<path d="M4 6h16v12H4zM4 7l8 6 8-6" />}
+            label="Email"
+            value={user.email || 'Not added'}
+          />
+          {locationLabel ? (
+            <InfoRow
+              icon={<><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>}
+              label="Location"
+              value={locationLabel}
+            />
           ) : null}
+        </div>
 
-          <div className="grid grid-cols-3 gap-2 rounded-lg border border-blue-50 bg-[#F6FBFF] p-2.5">
-            {[
-              ['Orders', stats.orders],
-              ['Addresses', stats.addresses],
-              ['Reviews', stats.reviews],
-            ].map(([label, value]) => (
-              <div className="min-w-0 text-center" key={label}>
-                <p className="text-base font-bold text-[#003F86]">{value ?? 0}</p>
-                <p className="mt-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700/70">{label}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-2 pt-0.5">
-            <button
-              className="w-full rounded-lg bg-[#003F86] px-3 py-2.5 text-sm font-bold text-white hover:bg-[#0054A6] transition"
-              onClick={onEditProfile}
-              type="button"
-            >
-              Edit profile
-            </button>
-            {onLogout ? (
-              <button
-                className="w-full rounded-lg px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50 transition"
-                onClick={onLogout}
-                type="button"
-              >
-                Logout
-              </button>
-            ) : null}
-            {onRaiseTicket ? (
-              <button
-                className="w-full py-1.5 text-center text-sm font-semibold text-[#003F86] underline underline-offset-2 hover:text-[#0054A6] transition"
-                onClick={onRaiseTicket}
-                type="button"
-              >
-                Raise a Ticket
-              </button>
-            ) : null}
-          </div>
+        {/* Actions */}
+        <div className="mt-3 border-t border-slate-100 p-2">
+          <MenuButton
+            icon={<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />}
+            label="Edit profile"
+            onClick={onEditProfile}
+          />
+          {onRaiseTicket ? (
+            <MenuButton
+              icon={<><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4Z" /><path d="M13 5v14" strokeDasharray="2 2" /></>}
+              label="Raise a Ticket"
+              onClick={onRaiseTicket}
+            />
+          ) : null}
+          {onLogout ? (
+            <MenuButton
+              danger
+              icon={<><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 17l-5-5 5-5M5 12h11" /></>}
+              label="Logout"
+              onClick={onLogout}
+            />
+          ) : null}
         </div>
       </div>
 

@@ -15,7 +15,7 @@ class BookingExtraItemsManager
         $subtotal = $this->lineItemsSubtotal($metadata['items'] ?? [])
             + $this->lineItemsSubtotal($approvedExtras);
 
-        $serviceFee = round((float) ($metadata['service_fee'] ?? ($subtotal > 0 ? 49 : 0)), 2);
+        $serviceFee = round((float) ($metadata['service_fee'] ?? app(ServiceFeeCalculator::class)->calculate((float) $subtotal)), 2);
         $discount = round((float) data_get($metadata, 'coupon.discount', 0), 2);
         $tipAmount = round((float) ($booking->tip_amount ?? $metadata['tip_amount'] ?? 0), 2);
 

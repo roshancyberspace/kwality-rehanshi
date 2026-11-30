@@ -56,9 +56,19 @@ return [
         'auto_payout' => env('PAYPAL_AUTO_PAYOUT', false),
     ],
 
+    // Website AI chatbot. Free-text questions are answered by Claude when a key is set (and the
+    // anthropic-ai/sdk package is installed); otherwise the bot falls back to built-in replies.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'chat_model' => env('ANTHROPIC_CHAT_MODEL', 'claude-opus-5-5'),
+        'chat_enabled' => env('CHATBOT_AI_ENABLED', true),
+    ],
+
     'fcm' => [
         'server_key' => env('FCM_SERVER_KEY'),
         'credentials_path' => env('FCM_CREDENTIALS_PATH', storage_path('app/firebase-credentials.json')),
+        // Set to the notification channel id the vendor app created for new-job alerts (e.g. order_alerts). Leave empty to use the app's default channel.
+        'order_alert_channel' => env('FCM_ORDER_ALERT_CHANNEL'),
     ],
 
 ];

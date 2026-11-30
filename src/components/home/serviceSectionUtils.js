@@ -42,9 +42,18 @@ const getItemCategoryText = (item) => {
   ].filter(Boolean).map(normalizeText).join(' ')
 }
 
-export const matchesCategoryOrKeywords = (item, { categorySlugs = [], excludeSlugs = [], keywords = [] }) => {
+// matchAll: the item must be in one of categorySlugs AND match a keyword (keywords are then checked on its own
+// name only), e.g. makeup packages inside the women's salon category. excludeNameKeywords drops items by name.
+export const matchesCategoryOrKeywords = (item, { categorySlugs = [], excludeSlugs = [], keywords = [], matchAll = false, excludeNameKeywords = [] }) => {
   const categoryText = getItemCategoryText(item)
   const fullBlob = getItemSearchBlob(item)
+
+  if (excludeNameKeywords.some((kw) => normalizeText(item.name).includes(normalizeText(kw)))) return false
+
+  if (matchAll) {
+    const inCategory = !categorySlugs.length || categorySlugs.some((cat) => categoryText.includes(normalizeText(cat)))
+    return inCategory && keywords.some((kw) => normalizeText(item.name).includes(normalizeText(kw)))
+  }
 
   // 1. If item matches any excluded category, reject immediately
   if (excludeSlugs.length > 0) {
@@ -107,9 +116,12 @@ export const serviceToCard = (service) => {
 export const selectSectionServices = ({
   categorySlugs = [],
   content,
+  excludeNameKeywords = [],
   excludeSlugs = [],
   fallbackKeywords = [],
   limit = 10,
+  matchAll = false,
+  packagesOnly = false,
   services = [],
 }) => {
   const metadata = content?.metadata || {}
@@ -129,6 +141,8 @@ export const selectSectionServices = ({
     categorySlugs: Array.isArray(metadata.category_slugs) && metadata.category_slugs.length ? metadata.category_slugs : categorySlugs,
     excludeSlugs: Array.isArray(metadata.exclude_slugs) && metadata.exclude_slugs.length ? metadata.exclude_slugs : excludeSlugs,
     keywords: Array.isArray(metadata.keywords) && metadata.keywords.length ? metadata.keywords : fallbackKeywords,
+    matchAll,
+    excludeNameKeywords,
   };
 
   const isMatching = (item) => {
@@ -156,7 +170,7 @@ export const selectSectionServices = ({
   let result = sortByBookings(matchedPackages);
 
   // 2. If needed, fallback to matching parent services (only matching the same category)
-  if (result.length < sectionLimit) {
+  if (result.length < sectionLimit && !packagesOnly) {
     const matchedServices = services.filter(isMatching);
     const fallbackServices = sortByBookings(matchedServices.filter((s) => !result.some((r) => String(r.id) === String(s.id))));
     result = [...result, ...fallbackServices];

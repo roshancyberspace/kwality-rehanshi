@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\AdminNotification;
 use App\Models\Booking;
 use App\Models\Partner;
+use App\Models\Payout;
 use App\Models\Setting;
 use App\Models\VendorReferral;
 use Illuminate\Http\Request;
@@ -261,6 +262,97 @@ class VendorReferralManager
         });
     }
 
+    public function minRedeemAmount(): float
+    {
+        return max(1.0, (float) $this->setting('min_redeem_amount', '50'));
+    }
+
+    /**
+     * Redeemable referral balance: credited bonuses minus referral redemptions that are not rejected/failed,
+     * capped by the wallet balance (the bonus may already have been withdrawn through a normal withdrawal).
+     */
+    public function redeemState(Partner $partner): array
+    {
+        $credited = (float) VendorReferral::where('referrer_partner_id', $partner->id)->where('status', 'Credited')->sum('bonus_amount');
+        $redemptions = Payout::where('partner_id', $partner->id)->where('metadata->kind', 'referral_redeem')->get();
+        $active = $redemptions->whereNotIn('status', ['Rejected', 'Failed']);
+        $walletBalance = (float) app(WalletManager::class)->rebuildVendorWallet($partner)->vendor_payable;
+        $available = round(max(0, min($credited - (float) $active->sum('earnings'), $walletBalance)), 2);
+
+        return [
+            'available' => $available,
+            'min_amount' => $this->minRedeemAmount(),
+            'can_redeem' => $available >= $this->minRedeemAmount(),
+            'redeemed' => round((float) $active->where('status', 'Paid')->sum('earnings'), 2),
+            'pending' => round((float) $active->whereNotIn('status', ['Paid'])->sum('earnings'), 2),
+            'requests' => $redemptions->sortByDesc('id')->take(20)->map(fn (Payout $payout) => [
+                'id' => $payout->id,
+                'amount' => (float) $payout->earnings,
+                'status' => $payout->status,
+                'source' => data_get($payout->metadata, 'source'),
+                'requested_at' => data_get($payout->metadata, 'requested_at'),
+                'paid_at' => data_get($payout->metadata, 'paid_at'),
+            ])->values()->all(),
+        ];
+    }
+
+    /** Creates a withdrawal request for referral earnings; admin pays it from Payouts like any withdrawal. */
+    public function redeem(Partner $partner, ?float $amount, string $source): Payout
+    {
+        return DB::transaction(function () use ($partner, $amount, $source) {
+            // Serialise redeem requests per vendor so two taps / two devices cannot redeem the same balance.
+            $partner = Partner::whereKey($partner->id)->lockForUpdate()->firstOrFail();
+            $state = $this->redeemState($partner);
+            $amount = round($amount ?? $state['available'], 2);
+
+            if ($amount < $state['min_amount']) {
+                throw ValidationException::withMessages(['amount' => "Minimum redeem amount is Rs. {$state['min_amount']}."]);
+            }
+            if ($amount > $state['available']) {
+                throw ValidationException::withMessages(['amount' => "You can redeem up to Rs. {$state['available']}."]);
+            }
+
+            $payout = Payout::create([
+                'partner_id' => $partner->id,
+                'partner_name' => $partner->name,
+                'jobs' => 0,
+                'earnings' => $amount,
+                'commission' => 0,
+                'pending' => $amount,
+                'paid' => 0,
+                'status' => 'Pending',
+                'metadata' => [
+                    'kind' => 'referral_redeem',
+                    'source' => $source,
+                    'requested_at' => now()->toDateTimeString(),
+                    'wallet_reserved' => true,
+                ],
+            ]);
+
+            $transaction = app(WalletManager::class)->postVendorAdjustment(
+                $partner,
+                'Debit',
+                'Withdrawal Request',
+                $amount,
+                'Referral bonus redeem request reserved for admin approval.',
+                ['payout_id' => $payout->id, 'kind' => 'referral_redeem']
+            );
+            $payout->update(['metadata' => [...$payout->metadata, 'wallet_reserved_transaction_id' => $transaction->id]]);
+
+            AdminNotification::create([
+                'channel' => 'Referral',
+                'audience' => 'Super Admin',
+                'title' => 'Referral bonus redeem request',
+                'message' => "{$partner->name} requested Rs. {$amount} from referral earnings ({$source}).",
+                'status' => 'Sent',
+                'sent_at' => now(),
+                'metadata' => ['payout_id' => $payout->id, 'partner_id' => $partner->id, 'related_type' => 'Payout'],
+            ]);
+
+            return $payout->fresh();
+        });
+    }
+
     public function summaryFor(Partner $partner): array
     {
         $referrals = VendorReferral::with('referred:id,kyc_status,status')
@@ -279,6 +371,7 @@ class VendorReferralManager
                 'pending_bonus' => round((float) $referrals->where('status', 'Pending Approval')->sum('bonus_amount'), 2),
                 'credited_amount' => round((float) $referrals->where('status', 'Credited')->sum('bonus_amount'), 2),
             ],
+            'redeem' => $this->redeemState($partner),
             'history' => $referrals->map(fn (VendorReferral $item) => [
                 'id' => $item->id,
                 'referred_name' => $item->referred_name,

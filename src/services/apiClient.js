@@ -31,7 +31,9 @@ const createApiClient = (tokenKey, storage = window.localStorage) => {
     (error) => {
       if (error.response) {
         const { status, data } = error.response
-        if (status === 401) {
+        // Sessions never expire by time; only drop the saved login when the server says the token itself
+        // is invalid ("Unauthenticated."). Other 401s (e.g. a rejected action) must not log the user out.
+        if (status === 401 && String(data?.message || '').toLowerCase() === 'unauthenticated.') {
           storage.removeItem(tokenKey)
           window.dispatchEvent(new CustomEvent('auth:unauthorized', { detail: { type: tokenKey } }))
         }

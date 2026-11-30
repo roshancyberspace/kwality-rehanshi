@@ -332,6 +332,125 @@ function ItemsEditor({ label = 'Items', onChange, value }) {
   )
 }
 
+function StepsEditor({ items, metadata, onChange }) {
+  const steps = tagsToArray(items)
+  const texts = Array.isArray(metadata?.step_texts) ? metadata.step_texts : []
+  const images = Array.isArray(metadata?.step_images) ? metadata.step_images : []
+  const [uploadingIndex, setUploadingIndex] = useState(-1)
+
+  // Titles, descriptions and images are kept as parallel lists (same index = same step).
+  const commit = (nextSteps, nextTexts, nextImages) => onChange(
+    nextSteps,
+    { ...(metadata || {}), step_texts: nextTexts, step_images: nextImages },
+  )
+  const padded = (list) => steps.map((_, index) => list[index] ?? '')
+
+  const updateStep = (index, patch) => {
+    const nextSteps = [...steps]
+    const nextTexts = padded(texts)
+    const nextImages = padded(images)
+    if ('title' in patch) nextSteps[index] = patch.title
+    if ('text' in patch) nextTexts[index] = patch.text
+    if ('image' in patch) nextImages[index] = patch.image
+    commit(nextSteps, nextTexts, nextImages)
+  }
+
+  const addStep = () => commit([...steps, ''], [...padded(texts), ''], [...padded(images), ''])
+
+  const removeStep = (index) => commit(
+    steps.filter((_, i) => i !== index),
+    padded(texts).filter((_, i) => i !== index),
+    padded(images).filter((_, i) => i !== index),
+  )
+
+  const moveStep = (index, direction) => {
+    const target = index + direction
+    if (target < 0 || target >= steps.length) return
+    const swap = (list) => {
+      const next = [...list]
+      const held = next[index]
+      next[index] = next[target]
+      next[target] = held
+      return next
+    }
+    commit(swap(steps), swap(padded(texts)), swap(padded(images)))
+  }
+
+  const uploadImage = async (index, file) => {
+    if (!file) return
+    setUploadingIndex(index)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const response = await adminApi.uploadMedia(formData)
+      if (response?.url) updateStep(index, { image: response.url })
+    } catch (error) {
+      showErrorAlert('Upload failed', error.message || 'Could not upload the step image.')
+    } finally {
+      setUploadingIndex(-1)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <span className="text-sm font-black text-slate-700">Steps</span>
+          <p className="text-xs font-semibold text-slate-400">Image is optional for every step.</p>
+        </div>
+        <ActionButton onClick={addStep}>Add step</ActionButton>
+      </div>
+
+      <div className="mt-3 divide-y divide-slate-200 border-t border-slate-200">
+        {steps.length ? steps.map((step, index) => (
+          <div className="py-3.5" key={index}>
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#003F86] text-xs font-black text-white">{index + 1}</span>
+              <input
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold outline-none focus:border-[#67B529]"
+                onChange={(event) => updateStep(index, { title: event.target.value })}
+                placeholder={`Step ${index + 1} title`}
+                value={step}
+              />
+              <button className="h-9 w-9 shrink-0 rounded-lg border border-slate-300 bg-white text-sm font-black text-slate-600 hover:bg-slate-100 disabled:opacity-30" disabled={index === 0} onClick={() => moveStep(index, -1)} title="Move up" type="button">↑</button>
+              <button className="h-9 w-9 shrink-0 rounded-lg border border-slate-300 bg-white text-sm font-black text-slate-600 hover:bg-slate-100 disabled:opacity-30" disabled={index === steps.length - 1} onClick={() => moveStep(index, 1)} title="Move down" type="button">↓</button>
+              <ActionButton onClick={() => removeStep(index)} tone="danger">Remove</ActionButton>
+            </div>
+
+            <input
+              className="mt-2 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold outline-none focus:border-[#67B529] sm:ml-9 sm:w-[calc(100%-2.25rem)]"
+              onChange={(event) => updateStep(index, { text: event.target.value })}
+              placeholder="Short description (optional)"
+              value={texts[index] ?? ''}
+            />
+
+            <div className="mt-2 flex flex-wrap items-center gap-2 sm:ml-9">
+              {images[index] ? (
+                <img alt={`Step ${index + 1}`} className="h-16 w-24 rounded-md border border-slate-200 bg-white object-cover" src={images[index]} />
+              ) : null}
+              <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-dashed border-slate-300 bg-white px-3 text-xs font-black text-slate-600 hover:border-[#67B529] hover:text-[#67B529]">
+                {uploadingIndex === index ? 'Uploading...' : images[index] ? 'Change image' : 'Add image (optional)'}
+                <input accept="image/*" className="hidden" onChange={(event) => { uploadImage(index, event.target.files?.[0]); event.target.value = '' }} type="file" />
+              </label>
+              <input
+                className="h-9 min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold outline-none focus:border-[#67B529]"
+                onChange={(event) => updateStep(index, { image: event.target.value })}
+                placeholder="or paste image URL"
+                value={images[index] ?? ''}
+              />
+              {images[index] ? (
+                <button className="h-9 rounded-lg px-2 text-xs font-black text-rose-600 hover:bg-rose-50" onClick={() => updateStep(index, { image: '' })} type="button">Remove image</button>
+              ) : null}
+            </div>
+          </div>
+        )) : (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-sm font-bold text-slate-400">No steps added</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function FaqEditor({ items, metadata, onItemsChange, onMetadataChange }) {
   const faqs = Array.isArray(metadata.faqs) && metadata.faqs.length
     ? metadata.faqs
@@ -520,7 +639,18 @@ function SectionContentEditor({ brands, form, metadata, updateForm }) {
         <BrandMultiSelect brands={brands} onChange={(items) => updateForm('items', items)} value={form.items} />
       ) : null}
 
-      {form.section_key !== 'faq' && form.section_type !== 'faq' && form.section_key !== 'reviews' && form.section_type !== 'review_summary' && form.section_key !== 'brands' ? (
+      {form.section_type === 'steps' ? (
+        <StepsEditor
+          items={form.items}
+          metadata={metadata}
+          onChange={(steps, nextMetadata) => {
+            updateForm('items', steps)
+            updateForm('metadata', stringifyJson(nextMetadata))
+          }}
+        />
+      ) : null}
+
+      {form.section_type !== 'steps' && form.section_key !== 'faq' && form.section_type !== 'faq' && form.section_key !== 'reviews' && form.section_type !== 'review_summary' && form.section_key !== 'brands' ? (
         <ItemsEditor label={itemLabel} onChange={(items) => updateForm('items', items)} value={form.items} />
       ) : null}
 
@@ -923,7 +1053,7 @@ function PackageDetailSectionsView({ onRefresh }) {
   return (
     <Panel>
       <div className="border-b border-slate-100 bg-white px-3 py-2.5">
-        <div className="flex gap-2 overflow-x-auto pb-2 custom-thin-scrollbar">
+        <div className="flex gap-2 overflow-x-auto pb-2 no-scrollbar">
           {sectionTemplates.map(([key, label]) => (
             <button
               className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black transition ${activeKey === key ? 'bg-[#67B529] text-white' : 'bg-slate-100 text-slate-600 hover:bg-[#EEF9E8] hover:text-[#67B529]'}`}

@@ -1,3 +1,4 @@
+import { thumbImg } from '../../utils/thumbnails'
 const couponToFeature = (coupon) => ({
   title: coupon.type === 'Percentage' ? `${coupon.value} discount` : `${coupon.value} discount`,
   text: coupon.minimum_order ? `Use ${coupon.code} on orders above Rs. ${coupon.minimum_order}` : `Use code ${coupon.code}`,
@@ -21,7 +22,7 @@ function FeaturedOffers({ coupons }) {
               Book now
             </button>
           </div>
-          {item.image ? <img className="h-64 w-full object-cover sm:h-full" src={item.image} alt={item.title} /> : <div className="h-64 bg-[#002a5c] sm:h-full" />}
+          {item.image ? <img loading="lazy" decoding="async" className="h-64 w-full object-cover sm:h-full" src={item.image} {...thumbImg(item.image, 640)} alt={item.title} /> : <div className="h-64 bg-[#002a5c] sm:h-full" />}
         </article>
       ))}
     </section>

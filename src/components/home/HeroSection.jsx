@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import ServiceQuickCard from "./ServiceQuickCard";
+import { resolveLocalImage } from '../../utils/localImages';
+import { thumbImg } from '../../utils/thumbnails'
 
 const getStats = (services) => {
   const ratings = services
@@ -37,13 +39,14 @@ function HeroSection({
     ...liveServices.map((service) => service.image),
   ]
     .filter(Boolean)
-    .slice(0, 3);
+    .slice(0, 3)
+    .map(resolveLocalImage);
 
   return (
     <section className="mx-auto grid max-w-7xl gap-8 overflow-x-hidden px-4 pt-8 pb-10 sm:pt-10 sm:pb-12 md:grid-cols-[1.05fr_0.95fr] md:items-center md:gap-8 lg:gap-10 lg:px-6 lg:pt-12 lg:pb-14">
       <div className="flex flex-col justify-center">
         {/* <p className="mb-4 text-sm font-semibold uppercase text-blue-700">Expert home services</p> */}
-        <h1 className="max-w-xl text-2xl sm:text-4xl lg:text-[40px] font-extrabold leading-tight text-[#67B529] tracking-tight">
+        <h1 className="max-w-xl text-2xl sm:text-4xl lg:text-[40px] font-extrabold leading-tight text-[#3B7712] tracking-tight">
           {content?.title || "Quality Home services in Lucknow"}
         </h1>
         {content?.subtitle && (
@@ -52,7 +55,7 @@ function HeroSection({
           </p>
         )}
 
-        <div className="mt-6 max-w-[560px] rounded-2xl border border-slate-200/70 bg-white p-5 lg:p-6 shadow-sm">
+        <div className="mt-6 max-w-[560px] md:rounded-2xl md:border md:border-slate-200/70 md:bg-white md:p-5 md:shadow-sm lg:p-6">
           <div className="grid grid-cols-3 gap-x-4 gap-y-5 sm:gap-x-6 sm:gap-y-6">
             {liveServices.slice(0, liveServices.length > 9 ? 8 : 9).map((service) => (
               <ServiceQuickCard
@@ -117,7 +120,7 @@ function HeroSection({
               className="border-r border-blue-100 px-3 py-4 text-center last:border-r-0"
               key={item.label}
             >
-              <div className="mx-auto mb-2 h-1.5 w-8 rounded-full bg-[#67B529]" />
+              <div className="mx-auto mb-2 h-1.5 w-8 rounded-full bg-[#3F7D17]" />
               <p className="text-2xl font-black leading-none text-blue-950 lg:text-3xl">
                 {item.value}
               </p>
@@ -134,7 +137,9 @@ function HeroSection({
         <div className="col-span-2 overflow-hidden rounded-2xl shadow-md group border border-slate-100">
           {heroImages[0] && (
             <img
-              src={heroImages[0]}
+              src={heroImages[0]} {...thumbImg(heroImages[0], 640)}
+              fetchPriority="high"
+              decoding="async"
               alt={content?.title || "Featured"}
               className="h-full w-full object-cover transition-all duration-500 group-hover:scale-105"
             />
@@ -145,7 +150,8 @@ function HeroSection({
         <div className="overflow-hidden rounded-2xl shadow-md group border border-slate-100">
           {heroImages[1] && (
             <img
-              src={heroImages[1]}
+              src={heroImages[1]} {...thumbImg(heroImages[1], 320)}
+              decoding="async"
               alt={content?.title || "Service"}
               className="h-full w-full object-cover transition-all duration-500 group-hover:scale-105"
             />
@@ -156,7 +162,8 @@ function HeroSection({
         <div className="overflow-hidden rounded-2xl shadow-md group border border-slate-100">
           {heroImages[2] && (
             <img
-              src={heroImages[2]}
+              src={heroImages[2]} {...thumbImg(heroImages[2], 320)}
+              decoding="async"
               alt={content?.title || "Service"}
               className="h-full w-full object-cover transition-all duration-500 group-hover:scale-105"
             />

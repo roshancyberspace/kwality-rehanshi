@@ -1,34 +1,63 @@
 import { useState, useEffect, useRef } from 'react'
 
+const GOOGLE_MAPS_SRC = 'https://maps.googleapis.com/maps/api/js?key=AIzaSyCZbeg8TWhTD77OTlKB8XV2V7j8lc8UCgU&libraries=places&loading=async'
+let mapsLoader = null
+
+// The Maps script (~400 KB) is loaded only when a location/address screen opens, not on every page.
+const loadGoogleMaps = () => {
+  if (window.google?.maps?.places) return Promise.resolve()
+  if (mapsLoader) return mapsLoader
+
+  mapsLoader = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = GOOGLE_MAPS_SRC
+    script.async = true
+    script.onload = () => resolve()
+    script.onerror = () => {
+      mapsLoader = null
+      reject(new Error('Google Maps failed to load'))
+    }
+    document.head.appendChild(script)
+  })
+
+  return mapsLoader
+}
+
 export function useGooglePlaces() {
   const [isReady, setIsReady] = useState(false)
   const autocompleteService = useRef(null)
-  const placesService = useRef(null)
   const geocoderService = useRef(null)
 
   useEffect(() => {
-    // Check if the script is already loaded
-    if (window.google && window.google.maps && window.google.maps.places) {
+    let cancelled = false
+    let intervalId = null
+
+    const init = () => {
+      if (cancelled || !window.google?.maps?.places) return false
       autocompleteService.current = new window.google.maps.places.AutocompleteService()
       geocoderService.current = new window.google.maps.Geocoder()
       setIsReady(true)
-      return
+      return true
     }
 
-    // Wait for the script to load if it's not ready yet
-    const intervalId = setInterval(() => {
-      if (window.google && window.google.maps && window.google.maps.places) {
-        autocompleteService.current = new window.google.maps.places.AutocompleteService()
-        geocoderService.current = new window.google.maps.Geocoder()
-        setIsReady(true)
-        clearInterval(intervalId)
-      }
-    }, 100)
+    loadGoogleMaps()
+      .then(async () => {
+        // With loading=async the places library may need an explicit import before it is attached.
+        if (!window.google?.maps?.places && window.google?.maps?.importLibrary) {
+          await window.google.maps.importLibrary('places')
+        }
+        if (init()) return
+        intervalId = setInterval(() => {
+          if (init() || cancelled) clearInterval(intervalId)
+        }, 100)
+        setTimeout(() => clearInterval(intervalId), 10000)
+      })
+      .catch(() => {})
 
-    // Fallback cleanup
-    setTimeout(() => clearInterval(intervalId), 10000)
-
-    return () => clearInterval(intervalId)
+    return () => {
+      cancelled = true
+      if (intervalId) clearInterval(intervalId)
+    }
   }, [])
 
   const getSuggestions = async (input) => {

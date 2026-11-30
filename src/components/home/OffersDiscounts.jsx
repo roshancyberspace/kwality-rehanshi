@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { thumbImg } from '../../utils/thumbnails'
 
 const couponToOffer = (coupon) => ({
   code: coupon.code,
@@ -69,8 +70,8 @@ function OffersDiscounts({ content, coupons, onShowServices }) {
     <section className="mx-auto max-w-7xl overflow-x-hidden px-4 py-8 sm:px-5 sm:py-12 lg:px-8">
       {/* Heading */}
       <div className="mb-5 w-full min-w-0 sm:mb-6">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#67B529]/15 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-[#67B529] mb-2 shadow-2xs">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#67B529]"></span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#67B529]/15 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-[#3B7712] mb-2 shadow-2xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#3F7D17]"></span>
           {content?.subtitle || "Exclusive Deals"}
         </span>
 
@@ -82,7 +83,7 @@ function OffersDiscounts({ content, coupons, onShowServices }) {
             <button
               onClick={onShowServices}
               type="button"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#67B529] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-md transition duration-200 hover:bg-[#579c21] hover:scale-105 sm:px-5 sm:py-2 md:text-sm"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#3F7D17] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-md transition duration-200 hover:bg-[#579c21] hover:scale-105 sm:px-5 sm:py-2 md:text-sm"
             >
               <span>View All</span>
               <span>→</span>
@@ -91,27 +92,27 @@ function OffersDiscounts({ content, coupons, onShowServices }) {
         </div>
       </div>
 
-      <div className="relative w-full min-w-0 max-w-full">
+      <div className={`relative w-full min-w-0 max-w-full ${offers.length > 1 ? 'lg:px-12' : ''}`}>
         {/* Left Arrow */}
         {offers.length > 1 && (
           <button
             onClick={() => scrollOffers(-1)}
             aria-label="Previous"
-            className="absolute left-0 top-1/2 z-20 hidden h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-lg ring-1 ring-black/10 transition hover:scale-105 lg:flex"
+            className="absolute -left-3 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center bg-transparent text-[#003F86] transition hover:-translate-x-0.5 hover:text-[#67B529] lg:flex"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              width="22"
-              height="22"
+              width="30"
+              height="30"
               fill="none"
               viewBox="0 0 24 24"
-              stroke="#003F86"
-              strokeWidth="2.5"
+              stroke="currentColor"
+              strokeWidth="2.2"
             >
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                d="M15 19l-7-7 7-7"
+                d="M20 12H4m6-6-6 6 6 6"
               />
             </svg>
           </button>
@@ -125,12 +126,12 @@ function OffersDiscounts({ content, coupons, onShowServices }) {
           {offers.map((offer) => (
             <article
               key={offer.code}
-              className="group relative h-40 w-[260px] max-w-[78vw] flex-none snap-start overflow-hidden rounded-2xl shadow-xl sm:h-44 sm:w-[340px] sm:max-w-none sm:rounded-3xl lg:h-44 lg:w-[calc((100%-2rem)/3)]"
+              className="group relative h-38 w-[250px] max-w-[78vw] flex-none snap-start overflow-hidden rounded-2xl shadow-lg sm:h-[170px] sm:w-[320px] sm:max-w-none sm:rounded-2xl lg:h-[176px] lg:w-[calc((100%-2.5rem)/3)]"
             >
               {/* Background */}
               {offer.image ? (
-              <img
-                src={offer.image}
+              <img decoding="async"
+                src={offer.image} {...thumbImg(offer.image, 640)}
                 alt={offer.title}
                 loading="lazy"
                 className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-110"
@@ -146,12 +147,12 @@ function OffersDiscounts({ content, coupons, onShowServices }) {
               <div className="absolute -bottom-10 -left-10 h-36 w-36 rounded-full bg-[#67B529]/20 blur-2xl"></div>
 
               {/* Content */}
-              <div className="relative flex h-full flex-col justify-end gap-1 p-4 sm:gap-1.5 sm:p-5">
-                <div className="inline-flex w-fit max-w-full truncate rounded-full bg-[#67B529] px-3 py-0.5 text-[10px] font-bold tracking-wider text-white shadow sm:px-3.5 sm:text-xs">
+              <div className="relative flex h-full flex-col justify-end gap-1 p-3.5 sm:gap-1 sm:p-4">
+                <div className="inline-flex w-fit max-w-full truncate rounded-full bg-[#3F7D17] px-3 py-0.5 text-[10px] font-bold tracking-wider text-white shadow sm:px-3.5 sm:text-xs">
                   {offer.code}
                 </div>
 
-                <h3 className="truncate text-xl font-bold text-white sm:text-2xl">
+                <h3 className="truncate text-lg font-bold text-white sm:text-xl">
                   {offer.title}
                 </h3>
 
@@ -172,21 +173,21 @@ function OffersDiscounts({ content, coupons, onShowServices }) {
           <button
             onClick={() => scrollOffers(1)}
             aria-label="Next"
-            className="absolute right-0 top-1/2 z-20 hidden h-12 w-12 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-lg ring-1 ring-black/10 transition hover:scale-105 lg:flex"
+            className="absolute -right-3 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center bg-transparent text-[#003F86] transition hover:translate-x-0.5 hover:text-[#67B529] lg:flex"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              width="22"
-              height="22"
+              width="30"
+              height="30"
               fill="none"
               viewBox="0 0 24 24"
-              stroke="#003F86"
-              strokeWidth="2.5"
+              stroke="currentColor"
+              strokeWidth="2.2"
             >
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                d="M9 5l7 7-7 7"
+                d="M4 12h16m-6-6 6 6-6 6"
               />
             </svg>
           </button>

@@ -1,3 +1,4 @@
+import FloatingContactButtons from '../../components/common/FloatingContactButtons'
 import HeroSection from '../../components/home/HeroSection'
 import MakeupServices from '../../components/home/MakeupServices'
 import MostBookedServices from '../../components/home/MostBookedServices'
@@ -13,6 +14,7 @@ import { selectSectionServices, serviceToCard } from '../../components/home/serv
 import { useMemo, useState } from 'react'
 import { HomeSkeleton } from '../../components/common/Shimmer'
 import SubServicesModal from '../../components/home/SubServicesModal'
+import { isOptionOnlyPackage } from '../../services/frontendApi'
 
 function HomePage({
   appSettings,
@@ -34,6 +36,7 @@ function HomePage({
   onLogout,
   onOpenBecomeProvider,
   onOpenCart,
+  onChatbotCheckout,
   onOpenProfile,
   onOpenServiceDetails,
   onOpenPackageDetails,
@@ -91,7 +94,7 @@ function HomePage({
         pkg.metadata?.is_new_arrival === true ||
         pkg.metadata?.is_new_arrival === '1'
       const isActive = !pkg.status || String(pkg.status).toLowerCase() === 'active'
-      return isMarked && isActive
+      return isMarked && isActive && !isOptionOnlyPackage(pkg)
     })
 
     // Sort newest/latest first and limit to top 20
@@ -245,6 +248,7 @@ function HomePage({
         }}
       />
       <Footer appSettings={appSettings} services={services} />
+      <FloatingContactButtons appSettings={appSettings} onChatbotCheckout={onChatbotCheckout} />
     </main>
   )
 }

@@ -29,6 +29,5 @@ class MobileBanner extends Model
 
     protected $casts = [
         'metadata' => 'array',
-        'sort_order' => 'integer',
-    ];
+        'sort_order' => 'integer',    ];
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { EyeIcon, EyeOffIcon } from '../common/PasswordInput'
 import { frontendApi } from '../../services/frontendApi'
 import { notify } from '../../utils/feedback'
 
@@ -213,11 +214,12 @@ function ForgotPasswordForm({ onBackToLogin }) {
                 value={form.password}
               />
               <button
+                aria-label="Toggle password visibility"
                 className="flex h-full items-center px-3 text-xs font-bold text-slate-500 hover:text-[#003F86]"
                 onClick={() => setShowPassword((value) => !value)}
                 type="button"
               >
-                {showPassword ? 'Hide' : 'Show'}
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
               </button>
             </div>
             {fieldErrors.password && <p className="mt-1 text-xs font-bold text-rose-600">{fieldErrors.password}</p>}

@@ -6,6 +6,7 @@ import { adminApi } from '../../services/adminApi'
 import { notify } from '../../utils/feedback'
 import useRealtimeRefresh from '../../hooks/useRealtimeRefresh'
 import AdminLayout from './components/AdminLayout'
+import ErrorBoundary from '../../components/common/ErrorBoundary'
 import ProcessingOverlay from './components/ProcessingOverlay'
 import { AdminPageSkeleton } from '../../components/common/Shimmer'
 import RecordModal from './components/RecordModal'
@@ -26,21 +27,19 @@ import ReportsView from './views/ReportsView'
 import RolesPermissionsView from './views/RolesPermissionsView'
 import SettingsView from './views/SettingsView'
 import LoginLogsView from './views/LoginLogsView'
+import ChatbotSessionsView from './views/ChatbotSessionsView'
 import { makeColumns as buildColumns } from './utils/adminColumns'
 import { askConfirmation, askTextInput, showErrorAlert, showSuccessAlert } from './utils/confirmations'
 import { preparePayload } from './utils/formPayload'
 import { normalizeForInput, readRows } from './utils/formatters'
-import { playOrderAlertSound } from './utils/notifications'
+import { getAdminNotificationSound } from './utils/notifications'
 import { broadcastRealtimeRefresh } from '../../utils/realtime'
 import { invalidateAdminCache, rememberAdminCache } from '../../utils/adminDataCache'
 import { canAccessModule, filterNavSectionsByPermissions, isSuperAdminProfile, normalizePermissions } from './utils/permissions'
 import { slugify } from '../../utils/slugs'
 import { ADMIN_NAV_ORDER_EVENT, adminNavSections, applySidebarNavOrder, parseSidebarNavOrder } from './config/adminNav'
-
-const shouldPlayAdminNotificationSound = (notification) => {
-  const title = String(notification?.title || '').toLowerCase()
-  return title === 'new booking received' || title === 'booking assigned' || title === 'booking auto assigned'
-}
+import { getBuilderPicks, withBuilderSummary } from '../../utils/packageBuilder'
+import BuilderPicksList from '../../components/common/BuilderPicksList'
 
 const readPagination = (payload) => {
   if (!payload || !Array.isArray(payload.data)) return null
@@ -86,11 +85,17 @@ const humanizeOptionKey = (value) =>
     .replace(/\b\w/g, (char) => char.toUpperCase())
     .trim()
 
-function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfileUpdated, onBackHome, onLogout, onOpenCustomerDetails, onOpenPartnerDetails, onOpenPartnerEdit }) {
+// packageRoute: { mode: 'new' } or { mode: 'edit', id } when the URL is /admin/service-packages/new or /:id/edit;
+// Service Packages are then added/edited on a full page instead of a popup.
+function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfileUpdated, onBackHome, onClosePackageEditor, onLogout, onOpenCustomerDetails, onOpenPackageEditor, onOpenPartnerDetails, onOpenPartnerEdit, packageRoute = null }) {
   const [activeTab, setActiveTab] = useState(() => window.sessionStorage.getItem('adminActiveTab') || 'Dashboard')
   const [datasets, setDatasets] = useState({})
   const [optionDatasets, setOptionDatasets] = useState({})
+  // Values typed via "Custom..." are stored on the records; load them back so they show up in the dropdowns next time.
+  const [savedFieldValues, setSavedFieldValues] = useState({})
   const [dashboardPayload, setDashboardPayload] = useState(null)
+  const [dashboardRange, setDashboardRange] = useState({ from: '', preset: 'all', to: '' })
+  const dashboardRangeRef = useRef(dashboardRange)
   const [reportsPayload, setReportsPayload] = useState(null)
   const [isFetching, setIsFetching] = useState(false)
   const [actionLoadingId, setActionLoadingId] = useState(null)
@@ -128,13 +133,19 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     return {
       ...config,
       fields: config.fields.map((field) => {
+        if (field.savedOptions) {
+          const presets = (field.options || []).map((option) => String(option.value ?? option))
+          const learned = (savedFieldValues[`${activeTab}:${field.name}`] || []).filter((value) => !presets.includes(value))
+          return learned.length ? { ...field, options: [...(field.options || []), ...learned] } : field
+        }
+
         if (!field.optionsFrom) return field
 
         const sourceRecords = optionDatasets[field.optionsFrom] || []
 
         if (field.optionsDistinct) {
           const keyField = field.optionsDistinct === true ? (field.optionValue || field.name) : field.optionsDistinct
-          const seen = new Set()
+          const seen = new Map()
           const options = []
 
           sourceRecords.forEach((record) => {
@@ -143,15 +154,23 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
             const value = String(raw).trim()
             const serviceId = record.service_id ?? null
             const dedupeKey = `${serviceId ?? ''}::${value}`
-            if (seen.has(dedupeKey)) return
-            seen.add(dedupeKey)
-            options.push({
+            if (seen.has(dedupeKey)) {
+              const existing = seen.get(dedupeKey)
+              if (record.sub_service_id != null && !existing.sub_service_ids.includes(record.sub_service_id)) {
+                existing.sub_service_ids.push(record.sub_service_id)
+              }
+              return
+            }
+            const option = {
               label: field.optionLabelMap?.[value] || humanizeOptionKey(value),
               value,
               service_id: serviceId,
+              sub_service_ids: record.sub_service_id != null ? [record.sub_service_id] : [],
               category_id: record.category_id ?? null,
               partner_id: record.partner_id ?? null,
-            })
+            }
+            seen.set(dedupeKey, option)
+            options.push(option)
           })
 
           const preferredOrder = Object.keys(field.optionLabelMap || {})
@@ -195,10 +214,11 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
             }
 
             return {
-              label: field.type === 'multiselect' ? `${baseLabel} (ID: ${value})` : baseLabel,
+              label: field.type === 'multiselect' && !field.compact ? `${baseLabel} (ID: ${value})` : baseLabel,
               value,
               // Keep relation keys so dependent selects can filter (e.g. sub-services by service_id)
               service_id: record.service_id ?? null,
+              sub_service_id: record.sub_service_id ?? null,
               category_id: record.category_id ?? null,
               partner_id: partnerId,
               customer_profile_id: customerProfileId,
@@ -214,7 +234,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
         }
       }),
     }
-  }, [activeTab, optionDatasets])
+  }, [activeTab, optionDatasets, savedFieldValues])
   const currentAdminProfile = useMemo(() => {
     const adminUsers = datasets['Admin Users'] || []
     const roles = optionDatasets.Roles || datasets.Roles || []
@@ -311,7 +331,12 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     if (!options.silent) setIsFetching(true)
     setError('')
     try {
-      const payload = await adminApi.dashboard({ recent_limit: 8 })
+      const activeRange = dashboardRangeRef.current
+      // An empty/204 response comes back as null; treat it as "no data" instead of crashing the page.
+      const payload = (await adminApi.dashboard({
+        recent_limit: 8,
+        ...(activeRange.from ? { from: activeRange.from, to: activeRange.to || activeRange.from } : {}),
+      })) || {}
       setDashboardPayload(payload)
       setDatasets((current) => ({
         ...current,
@@ -358,9 +383,14 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
       const latestId = summary.notifications?.[0]?.id || null
       const previousLatestId = latestNotificationIdRef.current
 
-      if (previousLatestId && latestId && latestId !== previousLatestId && shouldPlayAdminNotificationSound(summary.notifications?.[0])) {
-        playOrderAlertSound()
-        setToastMessage(summary.notifications?.[0]?.title || 'New admin notification')
+      if (previousLatestId && latestId && latestId !== previousLatestId) {
+        // Check every notification that arrived since the last poll, not only the newest one.
+        const fresh = (summary.notifications || []).filter((item) => Number(item.id) > Number(previousLatestId))
+        const match = fresh.find((item) => getAdminNotificationSound(item))
+        if (match) {
+          // Sound and system notification are played by useAdminBookingAlerts (works in background tabs too).
+          setToastMessage(match.title || 'New admin notification')
+        }
       }
 
       latestNotificationIdRef.current = latestId
@@ -368,6 +398,26 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     } catch (requestError) {
       setError(requestError.message)
     }
+  }
+
+  const loadSavedFieldValues = async (tab) => {
+    const config = moduleConfigs[tab]
+    const fields = (config?.fields || []).filter((field) => field.savedOptions)
+    if (!config || !fields.length) return
+
+    const entries = await Promise.all(fields.map(async (field) => {
+      try {
+        const payload = await adminApi.list(config.endpoint, { distinct: 1, column: field.name, limit: 500 })
+        const values = readRows(payload)
+          .map((row) => String(row?.[field.name] ?? row?.name ?? '').trim())
+          .filter(Boolean)
+        return [`${tab}:${field.name}`, [...new Set(values)]]
+      } catch {
+        return null
+      }
+    }))
+
+    setSavedFieldValues((current) => ({ ...current, ...Object.fromEntries(entries.filter(Boolean)) }))
   }
 
   const loadActiveTabWithDependencies = async (tab, options = {}) => {
@@ -391,11 +441,12 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
 
       await Promise.all([
         loadMain,
+        loadSavedFieldValues(tab),
         ...dependencyTabs.map((dependencyTab) => {
           if (dependencyTab !== tab) return loadOptionDataset(dependencyTab)
           const field = (config?.fields || []).find((item) => item.optionsFrom === tab && item.optionsDistinct)
           const column = field?.optionsDistinct === true ? field.name : field?.optionsDistinct
-          return loadOptionDataset(dependencyTab, column ? { distinctColumn: column } : {})
+          return loadOptionDataset(dependencyTab, column && !field?.optionsRelations ? { distinctColumn: column } : {})
         }),
       ])
     } catch (requestError) {
@@ -447,7 +498,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
       loadNotificationSummary().catch(() => {})
     }
 
-    if (['Settings', 'Invoice Setting', 'Vendor Dashboard', 'Package Detail Sections'].includes(tab)) {
+    if (['Settings', 'Invoice Setting', 'Vendor Dashboard', 'Package Detail Sections', 'AI Chatbot'].includes(tab)) {
       return
     }
 
@@ -480,7 +531,15 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
         loadPaginatedModulePage('Service Packages', page, { silent }),
         loadOptionDataset('Services'),
         loadOptionDataset('Sub-Services'),
-        loadOptionDataset('Service Packages', { distinctColumn: 'category_key' }),
+        loadOptionDataset('Service Packages'),
+      ])
+      return
+    }
+
+    if (tab === 'Sub-Services') {
+      await Promise.all([
+        loadActiveTabWithDependencies(tab, { silent }),
+        loadOptionDataset('Sub-Services'),
       ])
       return
     }
@@ -490,6 +549,8 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
       await Promise.all([
         loadPaginatedModulePage('Rate List', page, { silent }),
         loadOptionDataset('Services'),
+        loadOptionDataset('Sub-Services'),
+        loadOptionDataset('Service Packages'),
       ])
       return
     }
@@ -607,10 +668,16 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     ]
   }, [dashboardPayload, reportsPayload])
 
-  const openEditor = async (record = null) => {
+  const openEditor = async (record = null, { fromRoute = false } = {}) => {
     if (!activeConfig) return
     if (!canAccessModule(currentAdminProfile, activeTab, record ? 'edit' : 'create')) {
       showErrorAlert('Permission denied', 'This role does not have permission for this action.')
+      return
+    }
+
+    // Service Packages open on their own page (URL), which then calls back here with fromRoute.
+    if (activeTab === 'Service Packages' && onOpenPackageEditor && !fromRoute) {
+      onOpenPackageEditor(record?.id ?? null)
       return
     }
 
@@ -625,7 +692,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
       return
     }
 
-    if (record) {
+    if (record && !fromRoute) {
       const confirmed = await askConfirmation({
         confirmButtonText: 'Edit record',
         text: 'Do you want to open this record for editing?',
@@ -702,6 +769,21 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
       }, {}),
     )
     setModalState({ mode: record ? 'edit' : 'add', record })
+
+    // New record: pre-fill "Display order" with the next serial number from the database.
+    if (!record && activeConfig?.endpoint && (activeConfig.fields || []).some((field) => field.name === 'sort_order')) {
+      adminApi.list(activeConfig.endpoint, { next_sort_order: 1 })
+        .then((payload) => {
+          const next = Number(payload?.next)
+          if (!Number.isFinite(next) || next < 1) return
+          setForm((current) => {
+            const typed = current.sort_order
+            const untouched = typed === '' || typed === null || typed === undefined || Number(typed) === 0
+            return untouched ? { ...current, sort_order: next } : current
+          })
+        })
+        .catch(() => {})
+    }
   }
 
   const closeModal = () => {
@@ -851,7 +933,8 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
         setToastMessage('Record created')
       }
       showSuccessAlert(isEditing ? 'Record updated' : 'Record created')
-      closeModal()
+      if (isPackagePage) onClosePackageEditor?.()
+      else closeModal()
       invalidateAdminCache(`options:${activeTab}`)
       const reloadTasks = [
         SERVER_PAGINATED_TABS.includes(activeTab)
@@ -861,6 +944,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
       if ((activeConfig?.fields || []).some((field) => field.optionsFrom === activeTab && field.optionsDistinct)) {
         reloadTasks.push(loadOptionDataset(activeTab, { force: true }))
       }
+      reloadTasks.push(loadSavedFieldValues(activeTab))
       await Promise.all(reloadTasks)
       broadcastRealtimeRefresh({ source: 'admin-record-save', targets: ['admin', 'customer', 'vendor'] })
     } catch (requestError) {
@@ -919,9 +1003,20 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
 
     setActionLoadingId('action')
     try {
-      await adminApi.assignBooking(booking.id, partner.id)
+      const assigned = await adminApi.assignBooking(booking.id, partner.id)
       setToastMessage(`${partner.name} assigned to ${booking.booking_no || booking.id}`)
-      showSuccessAlert('Professional assigned')
+      const push = assigned?.push
+      if (push?.status === 'sent') {
+        showSuccessAlert(`Professional assigned - push sent to ${partner.name}`)
+      } else if (push) {
+        const reason = push.status === 'skipped'
+          ? 'the vendor has not logged in on the mobile app yet'
+          : (push.message || 'notification service error')
+        showSuccessAlert('Professional assigned')
+        notify(`Push notification was not delivered to ${partner.name}: ${reason}.`, { tone: 'error' })
+      } else {
+        showSuccessAlert('Professional assigned')
+      }
       await Promise.all([loadModule('Bookings'), loadModule('Vendor Jobs'), loadNotificationSummary()])
       broadcastRealtimeRefresh({ bookingId: booking.id, source: 'admin-assigned-booking', targets: ['admin', 'customer', 'vendor'] })
     } catch (requestError) {
@@ -1249,11 +1344,25 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
 
     const targetType = config.endpoint === '/partners' ? 'partner' : 'customer'
     const targetName = record.name || record.business_name || record.email || `#${record.id}`
+    const eyeSvg = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'
+    const eyeOffSvg = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a10.4 10.4 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m2 2 20 20"/></svg>'
     const result = await Swal.fire({
       cancelButtonColor: '#64748b',
       cancelButtonText: 'Cancel',
       confirmButtonColor: '#0054A6',
       confirmButtonText: 'Change Password',
+      didOpen: (popup) => {
+        popup.querySelectorAll('[data-toggle-password]').forEach((button) => {
+          button.addEventListener('click', () => {
+            const input = popup.querySelector(`#${button.dataset.togglePassword}`)
+            if (!input) return
+            const show = input.type === 'password'
+            input.type = show ? 'text' : 'password'
+            button.innerHTML = show ? eyeOffSvg : eyeSvg
+            button.setAttribute('aria-label', show ? 'Hide password' : 'Show password')
+          })
+        })
+      },
       customClass: {
         actions: 'admin-swal-actions',
         cancelButton: 'admin-swal-button admin-swal-cancel',
@@ -1268,11 +1377,17 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
         <div class="grid gap-4 text-left">
           <label class="block">
             <span class="mb-2 block text-xs font-black uppercase tracking-wide text-slate-500">New password</span>
-            <input id="admin-user-password" style="box-sizing:border-box;width:100%;margin:0;" class="h-11 rounded-lg border border-slate-300 px-3 text-sm font-bold outline-none" type="password" minlength="8" autocomplete="new-password" />
+            <span style="position:relative;display:block;">
+              <input id="admin-user-password" style="box-sizing:border-box;width:100%;margin:0;padding-right:2.5rem;" class="h-11 rounded-lg border border-slate-300 px-3 text-sm font-bold outline-none" type="password" minlength="8" autocomplete="new-password" />
+              <button type="button" data-toggle-password="admin-user-password" aria-label="Show password" style="position:absolute;top:0;bottom:0;right:0;display:flex;align-items:center;padding:0 0.75rem;color:#94a3b8;background:none;border:0;cursor:pointer;">${eyeSvg}</button>
+            </span>
           </label>
           <label class="block">
             <span class="mb-2 block text-xs font-black uppercase tracking-wide text-slate-500">Confirm password</span>
-            <input id="admin-user-password-confirm" style="box-sizing:border-box;width:100%;margin:0;" class="h-11 rounded-lg border border-slate-300 px-3 text-sm font-bold outline-none" type="password" minlength="8" autocomplete="new-password" />
+            <span style="position:relative;display:block;">
+              <input id="admin-user-password-confirm" style="box-sizing:border-box;width:100%;margin:0;padding-right:2.5rem;" class="h-11 rounded-lg border border-slate-300 px-3 text-sm font-bold outline-none" type="password" minlength="8" autocomplete="new-password" />
+              <button type="button" data-toggle-password="admin-user-password-confirm" aria-label="Show password" style="position:absolute;top:0;bottom:0;right:0;display:flex;align-items:center;padding:0 0.75rem;color:#94a3b8;background:none;border:0;cursor:pointer;">${eyeSvg}</button>
+            </span>
           </label>
         </div>
       `,
@@ -1339,6 +1454,18 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     const booking = order.metadata?.booking || order
     const id = booking.booking_no || booking.id || order.booking_no || order.id
     window.open(`/invoice/${encodeURIComponent(id)}`, '_blank')
+  }
+
+  const changeDashboardRange = (nextRange) => {
+    dashboardRangeRef.current = nextRange
+    setDashboardRange(nextRange)
+    loadDashboardData({ silent: true }).catch(() => {})
+  }
+
+  const goToTab = (tab) => {
+    window.sessionStorage.setItem('adminActiveTab', tab)
+    resetTableControls()
+    setActiveTab(tab)
   }
 
   const makeColumns = (config) => buildColumns(config, {
@@ -1483,6 +1610,56 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     }
   }
 
+  // Keep the full-page package editor in step with the URL (open on /new or /:id/edit, close when leaving).
+  const isPackagePage = Boolean(packageRoute)
+  const openedPackageRouteRef = useRef('')
+  // Route whose editor has already been shown on the Service Packages tab.
+  const packageTabSyncedRef = useRef('')
+  useEffect(() => {
+    const routeKey = packageRoute ? `${packageRoute.mode}:${packageRoute.id ?? ''}` : ''
+    if (!packageRoute) {
+      packageTabSyncedRef.current = ''
+      if (openedPackageRouteRef.current) {
+        openedPackageRouteRef.current = ''
+        closeModal()
+      }
+      return undefined
+    }
+    if (activeTab !== 'Service Packages') {
+      // Editor was already open and the admin picked another tab (sidebar, search, notification...):
+      // leave the editor URL so that tab shows, instead of snapping back to Service Packages.
+      if (packageTabSyncedRef.current === routeKey) {
+        onClosePackageEditor?.()
+        return undefined
+      }
+      // Fresh deep link to the editor: switch to the Service Packages tab first.
+      window.sessionStorage.setItem('adminActiveTab', 'Service Packages')
+      setActiveTab('Service Packages')
+      return undefined
+    }
+    packageTabSyncedRef.current = routeKey
+    if (!activeConfig || openedPackageRouteRef.current === routeKey) return undefined
+    openedPackageRouteRef.current = routeKey
+
+    // Options loading re-runs this effect, so a stale load is detected by route key, not by effect cleanup.
+    const isStillWanted = () => openedPackageRouteRef.current === routeKey
+    if (packageRoute.mode === 'edit') {
+      const cached = (datasets['Service Packages'] || []).find((row) => String(row.id) === String(packageRoute.id))
+      Promise.resolve(cached || adminApi.show(activeConfig.endpoint, packageRoute.id))
+        .then((record) => { if (isStillWanted()) openEditor(record, { fromRoute: true }) })
+        .catch((requestError) => {
+          if (!isStillWanted()) return
+          showErrorAlert('Package not found', requestError.message)
+          onClosePackageEditor?.()
+        })
+    } else {
+      openEditor(null, { fromRoute: true })
+    }
+    return undefined
+    // openEditor/closeModal are recreated every render; the route, tab and config are what matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packageRoute?.mode, packageRoute?.id, activeTab, activeConfig])
+
   const renderContent = () => {
     const hasCachedRows = Boolean(datasets[activeTab]?.length)
     if (isFetching && !hasCachedRows && !dashboardPayload && activeTab !== 'Package Detail Sections') {
@@ -1503,7 +1680,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     }
 
     if (activeTab === 'Dashboard') {
-      return <DashboardView analytics={analytics} dashboardPayload={dashboardPayload} dashboardStats={dashboardStats} datasets={datasets} globalSearch={globalSearch} makeColumns={makeColumns} />
+      return <DashboardView range={dashboardRange} onRangeChange={changeDashboardRange} adminName={String(currentAdminProfile?.name || '').split(' ')[0]} dashboardPayload={dashboardPayload} dashboardStats={dashboardStats} datasets={datasets} globalSearch={globalSearch} onBookingDetails={setBookingDetailsRecord} onNavigate={goToTab} />
     }
 
     if (activeTab === 'Reports') {
@@ -1517,7 +1694,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
           onAcceptBooking={acceptBooking}
           onAssignPartner={assignPartner}
           onRejectBooking={rejectBooking}
-          partners={(optionDatasets.Partners || datasets.Partners || []).filter((partner) => partner.availability !== 'Unavailable')}
+          partners={optionDatasets.Partners || datasets.Partners || []}
         />
       )
     }
@@ -1546,6 +1723,10 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
 
     if (activeTab === 'Settings') {
       return <SettingsView />
+    }
+
+    if (activeTab === 'AI Chatbot') {
+      return <ChatbotSessionsView canDelete={canAccessModule(currentAdminProfile, 'AI Chatbot', 'delete')} canReply={canAccessModule(currentAdminProfile, 'AI Chatbot', 'edit')} />
     }
 
     if (activeTab === 'Login Logs') {
@@ -1596,6 +1777,45 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
     return <Panel title={activeTab}><div className="p-5 text-sm font-semibold text-slate-500">Module API configuration pending.</div></Panel>
   }
 
+  const openAdminTab = (tab, search = '') => {
+    window.sessionStorage.setItem('adminActiveTab', tab)
+    resetTableControls()
+    setActiveTab(tab)
+    setGlobalSearch(search)
+  }
+
+  // Opens what a bell notification is about: the booking, ticket, vendor, customer, package or coupon.
+  const handleOpenNotification = async (notification) => {
+    const meta = notification?.metadata || {}
+    const relatedType = String(meta.related_type || meta.entity_type || '').toLowerCase()
+    const bookingId = meta.booking_id || (relatedType === 'booking' ? meta.entity_id : null)
+
+    if (bookingId) {
+      try {
+        setBookingDetailsRecord(await adminApi.show('/bookings', bookingId))
+      } catch {
+        // Booking deleted or not reachable: fall back to the bookings list filtered by its number.
+        openAdminTab('Bookings', meta.booking_no || '')
+      }
+      return
+    }
+    if (meta.ticket_no || relatedType.includes('ticket') || relatedType.includes('help')) {
+      openAdminTab('Support Tickets', meta.ticket_no || '')
+    } else if (relatedType.includes('chatbot') || meta.chatbot_session_id) {
+      openAdminTab('AI Chatbot')
+    } else if (meta.partner_id && !Array.isArray(meta.partner_ids)) {
+      onOpenPartnerDetails(meta.partner_id)
+    } else if (meta.customer_id && !Array.isArray(meta.customer_ids)) {
+      onOpenCustomerDetails(meta.customer_id)
+    } else if (meta.package_id || meta.package_name) {
+      openAdminTab('Service Packages', meta.package_name || '')
+    } else if (meta.coupon_id || meta.coupon_code) {
+      openAdminTab('Offers & Coupons', meta.coupon_code || '')
+    } else {
+      openAdminTab('Notifications', notification.title || '')
+    }
+  }
+
   const handleSelectSearchRecord = (category, record) => {
     if (category === 'Customers') {
       onOpenCustomerDetails(record.id)
@@ -1627,9 +1847,15 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
         onGlobalSearchChange={setGlobalSearch}
         onLogout={onLogout}
         onNotificationClick={handleNotificationClick}
+        onOpenNotification={handleOpenNotification}
         onOpenProfileSettings={openAuthenticatedProfileSettings}
         onSelectSearchRecord={handleSelectSearchRecord}
         onTabChange={(tab) => {
+          // Same tab while the package editor is open (e.g. "Service Packages" again) = back to the list.
+          if (isPackagePage && tab === activeTab) {
+            onClosePackageEditor?.()
+            return
+          }
           window.sessionStorage.setItem('adminActiveTab', tab)
           resetTableControls()
           setActiveTab(tab)
@@ -1645,9 +1871,26 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
           'Package Detail Sections': 'Modal section content per service package',
           Roles: 'Role names and permission keys',
           'Assign Professional': 'Accept bookings and assign partners',
+          'AI Chatbot': 'Website AI assistant chats, bookings and manual replies',
         }[activeTab] || '')}
       >
-        {renderContent()}
+        <ErrorBoundary label={`admin:${activeTab}`} message="This tab could not be displayed. Try again, or open another tab." resetKeys={[activeTab]}>
+          {isPackagePage ? (
+            modalState ? (
+              <RecordModal
+                actionLoadingId={actionLoadingId}
+                activeTab={activeTab}
+                asPage
+                config={activeConfig}
+                form={form}
+                modalState={modalState}
+                onChange={updateFormField}
+                onClose={() => onClosePackageEditor?.()}
+                onSubmit={saveRecord}
+              />
+            ) : <AdminPageSkeleton />
+          ) : renderContent()}
+        </ErrorBoundary>
       </AdminLayout>
 
       
@@ -1657,7 +1900,7 @@ function AdminDashboardPage({ appSettings = {}, authenticatedAdmin, onAdminProfi
         activeTab={activeTab}
         config={activeConfig}
         form={form}
-        modalState={activeTab === 'Package Detail Sections' || activeTab === 'Roles' ? null : modalState}
+        modalState={activeTab === 'Package Detail Sections' || activeTab === 'Roles' || isPackagePage ? null : modalState}
         onChange={updateFormField}
         onClose={closeModal}
         onSubmit={saveRecord}
@@ -1741,8 +1984,12 @@ function BookingDetailsModal({ onClose, onInvoice, record }) {
     if (typeof item === 'string') return { name: item, price: 0, quantity: 1, amount: 0 };
     const price = Number(item.price || item.sale_price || item.amount || 0);
     const quantity = Number(item.quantity || 1);
+    const picks = getBuilderPicks(item);
     return {
-      name: item.name || item.service_name || item.title || 'Item',
+      // "Make your own package": plain name here, the picks are listed under it in the table.
+      name: picks.length ? (item.name || item.service_name || item.title || 'Item') : withBuilderSummary(item.name || item.service_name || item.title || 'Item', item),
+      picks,
+      originalPrice: Number(item.original_price || 0),
       price: price,
       quantity: quantity,
       amount: Number(item.lineTotal || item.total) || (price * quantity)
@@ -1756,6 +2003,8 @@ function BookingDetailsModal({ onClose, onInvoice, record }) {
   const serviceRows = normalizedItems.map((item, index) => ({
     amount: item.amount,
     name: item.name,
+    picks: item.picks || [],
+    originalPrice: item.originalPrice || 0,
     paymentMethod,
     paymentStatus,
     quantity: item.quantity,
@@ -1772,7 +2021,7 @@ function BookingDetailsModal({ onClose, onInvoice, record }) {
   ]
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 backdrop-blur-md p-4 animate-modal-fade">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 animate-modal-fade">
       <section className="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-lg bg-white shadow-2xl">
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
           <div>
@@ -1813,9 +2062,16 @@ function BookingDetailsModal({ onClose, onInvoice, record }) {
                 </thead>
                 <tbody>
                   {serviceRows.map((item) => (
-                    <tr key={`${item.serial}-${item.name}`}>
+                    <tr className="align-top" key={`${item.serial}-${item.name}`}>
                       <td className="border-b border-slate-100 px-4 py-2">{item.serial}</td>
-                      <td className="border-b border-slate-100 px-4 py-2">{item.name}</td>
+                      <td className="border-b border-slate-100 px-4 py-2 align-top">
+                        <p className={item.picks.length ? 'font-semibold text-slate-900' : ''}>{item.name}</p>
+                        {item.picks.length ? (
+                          <div className="mt-1 max-w-sm">
+                            <BuilderPicksList originalPrice={item.originalPrice} picks={item.picks} price={item.rate} />
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="border-b border-slate-100 px-4 py-2">{item.quantity}</td>
                       <td className="border-b border-slate-100 px-4 py-2">Rs. {item.rate}</td>
                       <td className="border-b border-slate-100 px-4 py-2">Rs. {item.amount}</td>

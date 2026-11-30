@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { vendorApi } from '../../services/vendorApi'
+import PasswordInput from '../../components/common/PasswordInput'
 import { getBrandingDisplay } from '../../utils/branding'
 import { notify } from '../../utils/feedback'
 
@@ -325,7 +326,7 @@ function SearchableMultiSelect({
                     onClick={() => onToggle(option)}
                     type="button"
                   >
-                    <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border text-[10px] ${selected ? 'border-[#67B529] bg-[#67B529] text-white' : 'border-slate-300 text-transparent'}`}>✓</span>
+                    <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border text-[10px] ${selected ? 'border-[#67B529] bg-[#3F7D17] text-white' : 'border-slate-300 text-transparent'}`}>✓</span>
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
                     {option.meta ? <span className="shrink-0 text-[10px] font-black uppercase text-slate-400">{option.meta}</span> : null}
                   </button>
@@ -945,7 +946,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
             Build your provider profile in 6 short steps.
           </h1>
           <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full rounded-full bg-[#67B529] transition-all duration-300" style={{ width: `${progress}%` }} />
+            <div className="h-full rounded-full bg-[#3F7D17] transition-all duration-300" style={{ width: `${progress}%` }} />
           </div>
           <p className="mt-2 text-[11px] font-semibold text-blue-100/70">{progress}% complete</p>
 
@@ -967,7 +968,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                   type="button"
                 >
                   <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[11px] font-black ${
-                    isActive ? 'bg-[#003F86] text-white' : isDone ? 'bg-[#67B529] text-white' : 'bg-white/10 text-white'
+                    isActive ? 'bg-[#003F86] text-white' : isDone ? 'bg-[#3F7D17] text-white' : 'bg-white/10 text-white'
                   }`}>
                     {isDone ? '✓' : index + 1}
                   </span>
@@ -988,10 +989,13 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
         <form className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm" noValidate onSubmit={submitKyc}>
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#67B529]">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#3B7712]">
                 Step {activeStep + 1} of {steps.length}
               </p>
               <h2 className="font-[Outfit,sans-serif] text-lg font-extrabold text-[#003F86] sm:text-xl">{selectedStep.title}</h2>
+              {selectedStep.id === 'review' && (
+                <p className="mt-0.5 text-xs font-semibold leading-snug text-slate-500">Check every section below, then submit KYC for admin approval.</p>
+              )}
             </div>
             <div className="hidden h-10 w-10 place-items-center rounded-xl bg-[#F6FBFF] text-sm font-black text-[#003F86] sm:grid">
               {activeStep + 1}/{steps.length}
@@ -1192,7 +1196,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                               </button>
                               <span
                                 aria-label="Uploaded"
-                                className="grid h-7 w-7 place-items-center rounded-full bg-[#67B529] text-white shadow-sm"
+                                className="grid h-7 w-7 place-items-center rounded-full bg-[#3F7D17] text-white shadow-sm"
                                 title="Uploaded"
                               >
                                 <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" viewBox="0 0 24 24">
@@ -1209,16 +1213,11 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
               )}
 
               {selectedStep.id === 'review' && (
-                <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
-                  <div className="shrink-0 rounded-xl border border-[#67B529]/30 bg-[#EEF9E8] px-3 py-2.5">
-                    <p className="text-xs font-extrabold uppercase tracking-wide text-[#67B529]">Full application review</p>
-                    <p className="text-sm font-semibold text-[#2F6412]">Check every section below. Confirm, then submit KYC for admin approval.</p>
-                  </div>
-
-                  <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 custom-thin-scrollbar">
+                <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                  <div className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1 custom-thin-scrollbar">
                     {summarySections.map((section) => (
-                      <section className="rounded-xl border border-blue-100 bg-white p-3.5 shadow-sm sm:p-4" key={section.title}>
-                        <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                      <section className="py-3 first:pt-0" key={section.title}>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
                           <h3 className="text-sm font-extrabold text-[#003F86] sm:text-base">{section.title}</h3>
                           <button
                             className="rounded-lg border border-[#003F86]/15 bg-[#F6FBFF] px-2.5 py-1 text-[11px] font-extrabold text-[#003F86] transition hover:border-[#003F86]/40"
@@ -1230,14 +1229,9 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                         </div>
 
                         {section.documents ? (
-                          <div className="space-y-2">
+                          <div className="divide-y divide-slate-50">
                             {section.documents.map((document) => (
-                              <div
-                                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 ${
-                                  document.file ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-100 bg-rose-50/40'
-                                }`}
-                                key={document.label}
-                              >
+                              <div className="flex items-center gap-2 py-2" key={document.label}>
                                 <div className="min-w-0 flex-1">
                                   <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
                                     {document.label}
@@ -1260,7 +1254,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                                     >
                                       View
                                     </button>
-                                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#67B529] text-white" title="Uploaded">
+                                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#3F7D17] text-white" title="Uploaded">
                                       <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" viewBox="0 0 24 24">
                                         <path d="m5 12 5 5L20 7" />
                                       </svg>
@@ -1273,11 +1267,11 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                             ))}
                           </div>
                         ) : (
-                          <dl className="grid gap-2.5 sm:grid-cols-2">
+                          <dl className="grid gap-x-6 sm:grid-cols-2">
                             {section.fields.map(([label, value]) => (
-                              <div className={`rounded-lg bg-[#F8FBFF] px-3 py-2.5 ${label === 'Full address' || label === 'Sub-services' || label === 'Services' ? 'sm:col-span-2' : ''}`} key={label}>
-                                <dt className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">{label}</dt>
-                                <dd className="mt-1 break-words text-sm font-bold text-[#003F86]">{value || '-'}</dd>
+                              <div className={`py-1.5 ${label === 'Full address' || label === 'Sub-services' || label === 'Services' ? 'sm:col-span-2' : ''}`} key={label}>
+                                <dt className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">{label}</dt>
+                                <dd className="break-words text-sm font-bold text-[#003F86]">{value || '-'}</dd>
                               </div>
                             ))}
                           </dl>
@@ -1285,7 +1279,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                       </section>
                     ))}
 
-                    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-[#F8FBFF] px-3.5 py-3">
+                    <label className="flex cursor-pointer items-start gap-3 py-3">
                       <input
                         checked={reviewConfirmed}
                         className="mt-0.5 h-4 w-4 shrink-0 accent-[#67B529]"
@@ -1326,7 +1320,7 @@ function BecomeServiceProviderPage({ appSettings = {}, onBackHome, onOpenVendorL
                 disabled={isSubmitting || !reviewConfirmed}
                 type="submit"
               >
-                {isSubmitting ? 'Submitting...' : 'Confirm & Submit KYC'}
+                {isSubmitting ? 'Submitting...' : 'Submit KYC'}
               </button>
             )}
           </div>
@@ -1340,27 +1334,28 @@ function MobileStepper({ activeStep, goToStep, progress }) {
   return (
     <div className="shrink-0 overflow-hidden rounded-2xl border border-blue-100 bg-white px-3 py-2.5 shadow-sm lg:hidden">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#67B529]">
+        <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#3B7712]">
           {steps[activeStep].title} · {activeStep + 1}/{steps.length}
         </p>
         <p className="text-[10px] font-bold text-slate-500">{progress}%</p>
       </div>
-      <div className="mb-2 h-1 overflow-hidden rounded-full bg-slate-100">
-        <div className="h-full rounded-full bg-[#67B529] transition-all" style={{ width: `${progress}%` }} />
-      </div>
-      <div className="flex items-center justify-between gap-0.5">
+      <div className="relative flex items-center justify-between gap-0.5">
+        {/* Connector runs from the first to the last circle centre, vertically centred on the circles. */}
+        <div aria-hidden="true" className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-slate-200" style={{ left: `${50 / steps.length}%`, right: `${50 / steps.length}%` }}>
+          <div className="h-full rounded-full bg-[#3F7D17] transition-all duration-300" style={{ width: `${(activeStep / (steps.length - 1)) * 100}%` }} />
+        </div>
         {steps.map((step, index) => {
           const isActive = index === activeStep
           const isComplete = index < activeStep
           return (
             <button
-              className="grid flex-1 justify-items-center"
+              className="relative z-10 grid flex-1 justify-items-center"
               key={step.id}
               onClick={() => goToStep(index)}
               type="button"
             >
-              <span className={`grid h-6 w-6 place-items-center rounded-full text-[10px] font-black ${
-                isComplete ? 'bg-[#67B529] text-white' : isActive ? 'bg-[#003F86] text-white' : 'bg-slate-100 text-slate-400'
+              <span className={`grid h-6 w-6 place-items-center rounded-full text-[10px] font-black ring-4 ring-white ${
+                isComplete ? 'bg-[#3F7D17] text-white' : isActive ? 'bg-[#003F86] text-white' : 'bg-slate-100 text-slate-400'
               }`}>
                 {isComplete ? '✓' : index + 1}
               </span>
@@ -1373,15 +1368,17 @@ function MobileStepper({ activeStep, goToStep, progress }) {
 }
 
 function Field({ className = '', error = '', label, name, onChange, required = false, type = 'text', value, ...props }) {
+  const isPassword = type === 'password'
+  const InputTag = isPassword ? PasswordInput : 'input'
   return (
     <label className={`block ${className}`}>
       <span className="text-xs font-extrabold text-[#003F86]">{label} {required && <span className="text-rose-600">*</span>}</span>
-      <input
+      <InputTag
         aria-invalid={error ? 'true' : 'false'}
-        className={`mt-1.5 h-10 w-full rounded-xl border bg-white px-3 text-sm font-semibold outline-none transition ${error ? 'border-rose-500 focus:border-rose-600' : 'border-slate-300 focus:border-[#003F86] focus:ring-2 focus:ring-[#003F86]/10'}`}
+        className={`${isPassword ? '' : 'mt-1.5 '}h-10 w-full rounded-xl border bg-white px-3 text-sm font-semibold outline-none transition ${error ? 'border-rose-500 focus:border-rose-600' : 'border-slate-300 focus:border-[#003F86] focus:ring-2 focus:ring-[#003F86]/10'}`}
         name={name}
         required={required}
-        type={type}
+        {...(isPassword ? { wrapperClassName: 'mt-1.5' } : { type })}
         value={value}
         onChange={(event) => onChange(name, event.target.value)}
         {...props}

@@ -427,7 +427,7 @@ class CampaignNotificationDispatcher
             'timestamp' => (string) now()->timestamp,
         ];
 
-        foreach (['booking_id', 'booking_no', 'package_id', 'service_id', 'coupon_id', 'coupon_code', 'discount_value', 'tab', 'url', 'target_id'] as $key) {
+        foreach (['booking_id', 'booking_no', 'job_id', 'job_no', 'package_id', 'service_id', 'coupon_id', 'coupon_code', 'discount_value', 'payout_id', 'ticket_id', 'ticket_no', 'referral_id', 'tab', 'url', 'target_id'] as $key) {
             if (! empty($metadata[$key])) {
                 $data[$key] = (string) $metadata[$key];
             }
@@ -440,6 +440,10 @@ class CampaignNotificationDispatcher
                 }
             }
         }
+
+        // Same navigation keys as every other push (screen, route, entity_type, entity_id, tab, sound, ...).
+        $recipient = str_contains(strtolower((string) $notification->audience), 'partner') ? 'partner' : 'customer';
+        $data = array_merge($data, NotificationNavigation::resolve($data, $recipient));
 
         $this->fcmClient->send(
             $token,

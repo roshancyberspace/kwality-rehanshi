@@ -1,0 +1,286 @@
+{
+  "info": {
+    "_postman_id": "1e8c24e2-0fcc-45a7-be0d-168f2ebbf8ce",
+    "name": "KwalityCare Customer App - New APIs (Oct 2026)",
+    "description": "Only the NEW / CHANGED customer app APIs from the Oct 2026 update. Everything else is unchanged; see rehanshi-mobile-api.postman_collection.json for the full list. Set base_url (e.g. http://127.0.0.1:8000/api/v1), customer_token and booking_id. Responses are the live Laravel JSON (no extra wrapper).\n\nOTP limit (new): at most 3 OTP requests per minute per account/number. `resend_after` in a success response is 0 while requests remain in the current minute, and becomes the number of seconds to wait once the 3rd request is used. A 4th request inside the minute returns HTTP 429 with `retry_after` (seconds). Start the resend countdown from `resend_after` / `retry_after`, and count down against a deadline (now + seconds) so it stays accurate when the app is in the background. Do not hard-code 45 seconds any more.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. OTP requests - 3 per minute limit (changed)",
+      "description": "OTP limit (new): at most 3 OTP requests per minute per account/number. `resend_after` in a success response is 0 while requests remain in the current minute, and becomes the number of seconds to wait once the 3rd request is used. A 4th request inside the minute returns HTTP 429 with `retry_after` (seconds). Start the resend countdown from `resend_after` / `retry_after`, and count down against a deadline (now + seconds) so it stays accurate when the app is in the background. Do not hard-code 45 seconds any more. Request bodies are unchanged; only `resend_after` behaviour and the new 429 response changed.",
+      "item": [
+        {
+          "name": "Signup - Send OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/customers/register/send-otp",
+            "description": "CHANGED: `resend_after` is 0 until the 3rd request in a minute, then the seconds to wait. 429 error field: `otp`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Anita Sharma\",\n  \"email\": \"anita@example.com\",\n  \"phone\": \"9123456780\"\n}"
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"OTP sent successfully to your mobile number (******6780) and email (an***@example.com).\",\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": true,\n  \"masked_phone\": \"******6780\",\n  \"masked_email\": \"an***@example.com\",\n  \"masked_destination\": \"******6780\",\n  \"resend_after\": 0\n}"
+            },
+            {
+              "name": "200 OK - 3rd request in the minute",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"OTP sent successfully to your mobile number (******6780).\",\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": false,\n  \"masked_phone\": \"******6780\",\n  \"masked_email\": null,\n  \"masked_destination\": \"******6780\",\n  \"resend_after\": 57\n}"
+            },
+            {
+              "name": "429 OTP limit reached",
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 42s.\",\n  \"errors\": {\n    \"otp\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 42s.\"\n    ]\n  },\n  \"retry_after\": 42\n}"
+            }
+          ]
+        },
+        {
+          "name": "Login - Send OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/customers/login/send-otp",
+            "description": "CHANGED: same limit. 429 error field: `login`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"9123456780\"\n}"
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"OTP sent to your mobile number (******6780).\",\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": false,\n  \"masked_destination\": \"******6780\",\n  \"masked_phone\": \"******6780\",\n  \"resend_after\": 0\n}"
+            },
+            {
+              "name": "429 OTP limit reached",
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 18s.\",\n  \"errors\": {\n    \"login\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 18s.\"\n    ]\n  },\n  \"retry_after\": 18\n}"
+            }
+          ]
+        },
+        {
+          "name": "Guest Cart - Send OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/customers/guest-cart/send-otp",
+            "description": "CHANGED: same limit. 429 error field: `login`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"9123456780\"\n}"
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"OTP sent successfully to your mobile number.\",\n  \"exists\": true,\n  \"channel\": \"phone\",\n  \"sent_sms\": true,\n  \"sent_email\": false,\n  \"masked_destination\": \"******6780\",\n  \"resend_after\": 0\n}"
+            },
+            {
+              "name": "429 OTP limit reached",
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 33s.\",\n  \"errors\": {\n    \"login\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 33s.\"\n    ]\n  },\n  \"retry_after\": 33\n}"
+            }
+          ]
+        },
+        {
+          "name": "Forgot Password - Send OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/customers/password/send-otp",
+            "description": "CHANGED: now also returns `resend_after`, same limit. 429 error field: `otp`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"anita@example.com\"\n}"
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"OTP sent to your registered email and mobile number.\",\n  \"resend_after\": 0\n}"
+            },
+            {
+              "name": "429 OTP limit reached",
+              "status": "Too Many Requests",
+              "code": 429,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"You can request an OTP only 3 times per minute. Please try again in 9s.\",\n  \"errors\": {\n    \"otp\": [\n      \"You can request an OTP only 3 times per minute. Please try again in 9s.\"\n    ]\n  },\n  \"retry_after\": 9\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Booking - completed without OTP (new fields)",
+      "description": "Service OTP flow is unchanged for the customer: share the booking OTP with the professional at completion. If the professional could not get the OTP, they can still finish the job with a reason; this shows up on the booking.",
+      "item": [
+        {
+          "name": "Booking Detail - otp_bypass info",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/bookings/{{booking_id}}",
+            "description": "NEW: when the professional completed without the customer OTP, `metadata.otp_bypass` is present and the timeline has an entry \"Vendor completed without customer OTP: <reason>\". Optional for the app: show a note such as \"Completed without OTP - reason: ...\". `flag_customer` is for admin use; do not show it to the customer."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": 125,\n  \"booking_no\": \"BK-2026-00125\",\n  \"service_name\": \"AC Repair\",\n  \"status\": \"Completed\",\n  \"payment_status\": \"Paid\",\n  \"timeline\": [\n    \"Booking placed\",\n    \"Vendor update: OTP verified\",\n    \"Vendor completed without customer OTP: Customer is not providing the OTP.\",\n    \"Vendor update: Completed\"\n  ],\n  \"metadata\": {\n    \"service_otp\": \"4821\",\n    \"otp_bypass\": {\n      \"reason\": \"Customer is not providing the OTP.\",\n      \"flag_customer\": false,\n      \"partner_id\": 12,\n      \"partner_name\": \"Ravi Kumar\",\n      \"recorded_at\": \"2026-10-22T12:40:03.000000Z\",\n      \"job_status\": \"OTP verified\"\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api/v1"
+    },
+    {
+      "key": "customer_token",
+      "value": ""
+    },
+    {
+      "key": "booking_id",
+      "value": "125"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const getMetadata = (booking) => booking?.metadata || {}
 const getApprovalReason = (booking) => getMetadata(booking).approval?.reason
@@ -208,6 +208,144 @@ const getPartnerFromBooking = (booking, partnersList) => {
   return null
 }
 
+const toIdList = (value) => (Array.isArray(value) ? value : [])
+  .map((id) => Number(id))
+  .filter((id) => Number.isFinite(id) && id > 0)
+
+// Same rule as auto-assignment: the vendor must offer the booked service (or one of its sub-services).
+const getBookingRequirements = (booking) => {
+  const metadata = getMetadata(booking)
+  const items = Array.isArray(metadata.items) ? metadata.items : []
+  const serviceIds = [booking?.service_id, metadata.service_id, ...items.map((item) => item.service_id)]
+  const subServiceIds = [metadata.sub_service_id, ...items.map((item) => item.sub_service_id)]
+
+  return {
+    keywords: [booking?.service_name, ...items.map((item) => item.service_name)]
+      .filter(Boolean)
+      .map((value) => String(value).toLowerCase()),
+    serviceIds: [...new Set(toIdList(serviceIds))],
+    subServiceIds: [...new Set(toIdList(subServiceIds))],
+  }
+}
+
+const isPartnerActive = (partner) => (
+  (!partner.status || partner.status === 'Active')
+  && (!partner.kyc_status || partner.kyc_status === 'Approved')
+)
+
+// Green = available, yellow = busy, red = offline (marked unavailable).
+const getAvailabilityMeta = (partner) => {
+  const value = partner.availability || 'Available'
+  if (value === 'Available') return { dotClass: 'bg-green-500', label: 'Available', rank: 0 }
+  if (value === 'Busy') return { dotClass: 'bg-amber-400', label: 'Busy', rank: 1 }
+  return { dotClass: 'bg-red-500', label: 'Offline', rank: 2 }
+}
+
+// Compact vendor dropdown: status dot, name, vendor id (small) and rating. A native <select> cannot style these parts.
+function VendorPicker({ disabled, onChange, options, placeholder, value }) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef(null)
+  const selected = options.find(({ partner }) => String(partner.id) === String(value))
+
+  useEffect(() => {
+    if (!open) return undefined
+    const close = (event) => {
+      if (event.type === 'keydown' ? event.key === 'Escape' : !rootRef.current?.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [open])
+
+  // Available vendors first; busy ones sit below a divider line.
+  const availableOptions = options.filter((option) => getAvailabilityMeta(option.partner).rank === 0)
+  const busyOptions = options.filter((option) => getAvailabilityMeta(option.partner).rank === 1)
+
+  const renderOption = (option) => (
+    <li key={option.partner.id}>
+      <button
+        aria-selected={String(option.partner.id) === String(value)}
+        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 ${String(option.partner.id) === String(value) ? 'bg-[#F4FBF0]' : ''}`}
+        onClick={() => {
+          onChange(String(option.partner.id))
+          setOpen(false)
+        }}
+        role="option"
+        type="button"
+      >
+        {row(option)}
+      </button>
+    </li>
+  )
+
+  const row = ({ code, partner }) => {
+    const meta = getAvailabilityMeta(partner)
+    return (
+      <>
+        <span aria-label={meta.label} className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`} title={meta.label} />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-semibold text-slate-800">{partner.name}</span>
+          {code ? <span className="ml-1.5 text-[10px] font-medium text-slate-400">{code}</span> : null}
+        </span>
+        <span className="shrink-0 text-xs font-semibold text-slate-500">★ {partner.rating || '0'}</span>
+      </>
+    )
+  }
+
+  return (
+    <div className="relative" ref={rootRef}>
+      <button
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-2.5 text-left text-sm text-slate-700 outline-none transition focus:border-[#67B529] disabled:bg-slate-100 disabled:text-slate-400"
+        disabled={disabled}
+        onClick={() => setOpen((current) => !current)}
+        type="button"
+      >
+        {selected ? row(selected) : <span className="flex-1 truncate text-slate-500">{placeholder}</span>}
+        <ChevronDownIcon className="h-4 w-4 shrink-0 text-slate-500" />
+      </button>
+
+      {open ? (
+        <ul className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg" role="listbox">
+          {options.length ? (
+            <>
+              {availableOptions.map(renderOption)}
+              {availableOptions.length && busyOptions.length ? <li aria-hidden="true"><hr className="my-1 border-slate-200" /></li> : null}
+              {busyOptions.map(renderOption)}
+            </>
+          ) : (
+            <li className="px-3 py-2 text-sm text-slate-500">{placeholder}</li>
+          )}
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
+const isPartnerForBooking = (partner, requirements) => {
+  const partnerServiceIds = toIdList(partner.service_ids)
+  const partnerSubIds = toIdList(partner.sub_service_ids)
+
+  if (partnerServiceIds.length || partnerSubIds.length) {
+    // Booking needs a specific sub-service (e.g. Electrician): a vendor who picked other sub-services
+    // (e.g. only Carpenter) must not be offered just because the parent service is shared.
+    if (requirements.subServiceIds.length && partnerSubIds.length) {
+      return requirements.subServiceIds.some((id) => partnerSubIds.includes(id))
+    }
+
+    return requirements.serviceIds.some((id) => partnerServiceIds.includes(id))
+      || requirements.subServiceIds.some((id) => partnerSubIds.includes(id))
+  }
+
+  // Older vendors without service ids: fall back to matching their skill/service names.
+  const text = [partner.skill, ...(Array.isArray(partner.services) ? partner.services : [])].filter(Boolean).join(' ').toLowerCase()
+  return Boolean(text) && requirements.keywords.some((keyword) => text.includes(keyword) || keyword.includes(text.trim()))
+}
+
 function AssignProfessionalView({ bookings, onAcceptBooking, onAssignPartner, onRejectBooking, partners }) {
   const [selectedBookingId, setSelectedBookingId] = useState(bookings[0]?.id || '')
   const [selectedPartnerByBooking, setSelectedPartnerByBooking] = useState({})
@@ -260,7 +398,17 @@ function AssignProfessionalView({ bookings, onAcceptBooking, onAssignPartner, on
   const assignedPartnerId = assignedPartner?.id || selectedBooking?.partner_id || selectedBooking?.metadata?.partner_id || null
   const assignedPartnerCode = assignedPartner?.vendor_id || formatVendorCode(assignedPartnerId)
 
-  const selectedPartner = selectedBooking ? findSelectedPartner(selectedBooking.id) : null
+  // Only active vendors who offer this booking's service are listed, available ones first.
+  const eligibleVendorOptions = useMemo(() => {
+    if (!selectedBooking) return []
+    const requirements = getBookingRequirements(selectedBooking)
+    return vendorOptions
+      .filter(({ partner }) => isPartnerActive(partner) && isPartnerForBooking(partner, requirements) && getAvailabilityMeta(partner).rank <= 1)
+      .sort((a, b) => getAvailabilityMeta(a.partner).rank - getAvailabilityMeta(b.partner).rank)
+  }, [selectedBooking, vendorOptions])
+
+  const rawSelectedPartner = selectedBooking ? findSelectedPartner(selectedBooking.id) : null
+  const selectedPartner = rawSelectedPartner && eligibleVendorOptions.some(({ partner }) => partner.id === rawSelectedPartner.id) ? rawSelectedPartner : null
   const canAssign = selectedBooking ? ['Accepted', 'Professional Assigned', 'Vendor Rejected'].includes(selectedBooking.status) : false
   const customerLocation = selectedBooking ? getCustomerLocation(selectedBooking) : null
   const vendorLocation = selectedBooking ? getVendorLocation(selectedBooking) : null
@@ -608,25 +756,14 @@ function AssignProfessionalView({ bookings, onAcceptBooking, onAssignPartner, on
                       </div>
                       <h4 className="text-sm font-bold text-slate-800">Assign professional</h4>
                     </div>
-                    <p className="mt-0.5 text-xs font-medium leading-relaxed text-slate-500">Choose a professional from the service-provider list.</p>
                     <div className="mt-3 space-y-2.5">
-                      <div className="relative">
-                        <select
-                          className="w-full appearance-none rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-9 text-sm font-medium text-slate-700 outline-none transition focus:border-[#67B529] disabled:bg-slate-100 disabled:text-slate-400"
-                          disabled={!canAssign}
-                          id={`vendor-${selectedBooking.id}`}
-                          onChange={(event) => setSelectedPartnerByBooking((current) => ({ ...current, [selectedBooking.id]: event.target.value }))}
-                          value={selectedPartnerByBooking[selectedBooking.id] || ''}
-                        >
-                          <option value="">{canAssign ? 'Select service provider' : 'Accept booking first'}</option>
-                          {vendorOptions.map(({ label, partner, code }) => (
-                            <option key={partner.id} value={partner.id}>
-                              {code ? `[${code}] ` : ''}{partner.name} {partner.skill ? `— ${partner.skill}` : ''} ({partner.rating || '0'} ★)
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDownIcon className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                      </div>
+                      <VendorPicker
+                        disabled={!canAssign}
+                        onChange={(partnerId) => setSelectedPartnerByBooking((current) => ({ ...current, [selectedBooking.id]: partnerId }))}
+                        options={eligibleVendorOptions}
+                        placeholder={!canAssign ? 'Accept booking first' : eligibleVendorOptions.length ? 'Select service provider' : 'No vendor offers this service'}
+                        value={selectedPartnerByBooking[selectedBooking.id] || ''}
+                      />
                       <button
                         className="w-full rounded-lg bg-[#67B529] py-2 text-sm font-bold text-white shadow-xs transition hover:bg-[#5ca827] disabled:cursor-not-allowed disabled:bg-[#8ec266]"
                         disabled={!selectedPartner}

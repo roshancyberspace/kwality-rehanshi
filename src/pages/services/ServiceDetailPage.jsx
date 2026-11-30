@@ -2,10 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Footer from '../../components/layout/Footer'
 import Navbar from '../../components/layout/Navbar'
 import PackageDetailsModal from '../../components/services/PackageDetailsModal'
-import { getCartTotal, getDisplayCart, getCartItemQuantity, getCartItemKey, getPackageAmount } from '../../components/services/ServiceCartUtils'
+import PackageBuilderModal from '../../components/services/PackageBuilderModal'
+import BuilderCartDetails from '../../components/services/BuilderCartDetails'
+import { getBuilderConfig, getDefaultSelections, getItemBuilderLines, isBuilderPackage, makeBuilderCartItem, priceBuild } from '../../utils/packageBuilder'
+import { getCartTotal, getDisplayCart, getCartItemQuantity, getCartItemKey, getPackageAmount, replaceBuilderCartLine } from '../../components/services/ServiceCartUtils'
 import { ServiceDetailSkeleton } from '../../components/common/Shimmer'
 import { formatDisplayName } from '../../utils/displayText'
 import { buildBackendUrl } from '../../config/urls'
+import { thumbImg } from '../../utils/thumbnails'
+import { useBodyScrollLock } from '../../utils/modalScrollLock'
+import { isOptionOnlyPackage } from '../../services/frontendApi'
 
 const packageImageUrl = (path) => buildBackendUrl(path || '')
 
@@ -167,6 +173,9 @@ function ReviewsModal({ onClose, packages = [], reviews = [], service, target })
   const bars = distribution
   const maxBar = Math.max(...bars, 1)
 
+  // Shared lock (counted), so closing this never restores another modal's "overflow: hidden".
+  useBodyScrollLock(true)
+
   const handleClose = useCallback(() => {
     setIsVisible(false)
     window.setTimeout(onClose, 180)
@@ -174,8 +183,6 @@ function ReviewsModal({ onClose, packages = [], reviews = [], service, target })
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setIsVisible(true))
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') handleClose()
     }
@@ -183,7 +190,6 @@ function ReviewsModal({ onClose, packages = [], reviews = [], service, target })
 
     return () => {
       window.cancelAnimationFrame(frame)
-      document.body.style.overflow = originalOverflow
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [handleClose])
@@ -260,7 +266,7 @@ function ReviewsModal({ onClose, packages = [], reviews = [], service, target })
                           <span> • For {review.serviceName || targetTitle}</span>
                         </p>
                       </div>
-                      <span className="rounded-md bg-[#67B529] px-2.5 py-1 text-sm font-bold text-white">★ {review.rating || '5'}</span>
+                      <span className="rounded-md bg-[#3F7D17] px-2.5 py-1 text-sm font-bold text-white">★ {review.rating || '5'}</span>
                     </div>
                     {review.text && <p className="mt-4 text-base leading-7 text-[#003F86]">{review.text}</p>}
                   </article>
@@ -315,11 +321,28 @@ function ServiceDetailPage({
 
   const packages = useMemo(
     () => {
-      const allPackages = service?.packages || []
+      // Option-only packages never show in the list; they appear only as choices in another package's popup.
+      const allPackages = (service?.packages || []).filter((item) => !isOptionOnlyPackage(item))
       if (!selectedSubServiceId) return allPackages
+
+      // A "shortcut" sub-service (e.g. Fan & Light Installation) can point at another sub-service's packages
+      // (Electrician) and show only some of its groups. Set in Sub-Services metadata: { redirect: { sub_service_id, groups } }.
+      const redirect = activeSubService?.metadata?.redirect
+      // Packages added directly under this sub-service always show too, so admin additions never disappear.
+      if (redirect?.sub_service_id) {
+        const groups = Array.isArray(redirect.groups) ? redirect.groups : []
+        return allPackages.filter((item) => (
+          String(item.sub_service_id) === String(selectedSubServiceId)
+          || (
+            String(item.sub_service_id) === String(redirect.sub_service_id)
+            && (!groups.length || groups.includes(item.category_key))
+          )
+        ))
+      }
+
       return allPackages.filter((item) => String(item.sub_service_id) === String(selectedSubServiceId))
     },
-    [service, selectedSubServiceId],
+    [service, selectedSubServiceId, activeSubService],
   )
   const groups = useMemo(() => {
     const packageGroups = packages.reduce((collection, item) => {
@@ -343,6 +366,17 @@ function ServiceDetailPage({
   }, [packages, service?.image])
   const [activeGroup, setActiveGroup] = useState(groups[0]?.id || 'general')
   const [selectedDetails, setSelectedDetails] = useState(null)
+  // "Make your own package" being edited: { pkg, selections }.
+  const [builderTarget, setBuilderTarget] = useState(null)
+  // A package plus the other packages (same sub-service) chosen as its options; empty when it has none.
+  const getPackageOptions = (item) => {
+    const optionIds = Array.isArray(item?.optionIds) ? item.optionIds : []
+    if (!optionIds.length) return []
+    const chosen = optionIds
+      .map((id) => (service?.packages || []).find((candidate) => Number(candidate.id) === Number(id)))
+      .filter(Boolean)
+    return chosen.length ? [item, ...chosen] : []
+  }
   const [reviewsTarget, setReviewsTarget] = useState(null)
   const [isMenuModalOpen, setIsMenuModalOpen] = useState(false)
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false)
@@ -433,14 +467,19 @@ function ServiceDetailPage({
     if (!selectedPackageName) return
 
     const packageToOpen = packages.find((item) => item.name === selectedPackageName)
+      || (service?.packages || []).find((item) => item.name === selectedPackageName)
     if (packageToOpen) {
       window.setTimeout(() => setSelectedDetails(packageToOpen), 100)
     }
-  }, [packages, selectedPackageName])
+  }, [packages, selectedPackageName, service?.packages])
 
   const displayCart = getDisplayCart(cart)
   const cartTotal = getCartTotal(cart)
   const getPackageQuantity = (item) => getCartItemQuantity(cart, item)
+  // Every build of a "Make your own package" is its own cart line; the card shows them together.
+  const getBuilderCartCount = (item) => cart
+    .filter((cartItem) => String(cartItem.id) === String(item.id))
+    .reduce((total, cartItem) => total + Number(cartItem.quantity || 0), 0)
   const primaryCoupon = coupons[0]
 
   const activeCouponsList = useMemo(() => {
@@ -742,17 +781,17 @@ function ServiceDetailPage({
                 </p>
               </div>
               <div className="divide-y divide-slate-100">
-                {packages.map((item) => (
+                {packages.map((item, itemIndex) => (
                   <div
-                    key={item.id || item.name}
+                    key={`${item.id ?? item.name}-${itemIndex}`}
                     onClick={() => handleSelectLocalPackage(item)}
                     className="flex items-center justify-between gap-3 p-3.5 hover:bg-slate-50 active:bg-blue-50/40 transition cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 border border-slate-200/80">
-                        <img
+                        <img loading="lazy" decoding="async"
                           className="h-full w-full object-cover"
-                          src={packageImageUrl(item.image || service?.image)}
+                          src={packageImageUrl(item.image || service?.image)} {...thumbImg(packageImageUrl(item.image || service?.image), 160)}
                           alt={item.name}
                         />
                       </div>
@@ -796,17 +835,17 @@ function ServiceDetailPage({
                     </span>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {matchingLocalPackages.map((item) => (
+                    {matchingLocalPackages.map((item, itemIndex) => (
                       <div
-                        key={item.id || item.name}
+                        key={`${item.id ?? item.name}-${itemIndex}`}
                         onClick={() => handleSelectLocalPackage(item)}
                         className="flex items-center justify-between gap-3 p-3.5 hover:bg-slate-50 active:bg-blue-50/40 transition cursor-pointer"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 border border-slate-200/80">
-                            <img
+                            <img loading="lazy" decoding="async"
                               className="h-full w-full object-cover"
-                              src={packageImageUrl(item.image || service?.image)}
+                              src={packageImageUrl(item.image || service?.image)} {...thumbImg(packageImageUrl(item.image || service?.image), 160)}
                               alt={item.name}
                             />
                           </div>
@@ -860,7 +899,7 @@ function ServiceDetailPage({
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-slate-100 border border-slate-200/80">
-                            <img className="h-full w-full object-cover" src={suggestion.image} alt="" />
+                            <img loading="lazy" decoding="async" className="h-full w-full object-cover" src={suggestion.image} {...thumbImg(suggestion.image, 96)} alt="" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-bold text-slate-800 leading-snug line-clamp-1">
@@ -920,7 +959,7 @@ function ServiceDetailPage({
       <section className="bg-white px-5 pt-4 pb-2 lg:hidden">
         <div className="flex flex-col">
           {activeSubService && (
-            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs font-extrabold text-[#67B529]">
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs font-extrabold text-[#3B7712]">
               <span className="uppercase tracking-wider">{service?.name}</span>
               <span>/</span>
               <span className="text-[#003F86]">{activeSubService.name}</span>
@@ -997,9 +1036,9 @@ function ServiceDetailPage({
             >
               <div className="h-[76px] w-[76px] sm:h-[84px] sm:w-[84px] rounded-[11px] bg-slate-100 overflow-hidden shadow-xs border border-neutral-200/80 transition-transform duration-200 group-hover:scale-105 flex items-center justify-center">
                 {group.image ? (
-                  <img src={group.image} alt={formatDisplayName(group.name)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110" />
+                  <img loading="eager" decoding="async" src={group.image} {...thumbImg(group.image, 160)} alt={formatDisplayName(group.name)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110" />
                 ) : (
-                  <img src={service?.image} alt={formatDisplayName(group.name)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110" />
+                  <img loading="eager" decoding="async" src={service?.image} {...thumbImg(service?.image, 160)} alt={formatDisplayName(group.name)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110" />
                 )}
               </div>
               <span className="mt-2 text-sm sm:text-[13px] font-semibold text-neutral-800 leading-tight line-clamp-2 px-1 group-hover:text-[#003F86] transition-colors">
@@ -1013,55 +1052,79 @@ function ServiceDetailPage({
       {/* Divider */}
       <div className="h-2.5 bg-[#F4F5F8] lg:hidden mb-2" />
 
-      <section className="hidden lg:block border-b border-blue-100 bg-white">
-        <div className="mx-auto max-w-7xl px-5 py-4 lg:px-8">
-          <button className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-[#003F86] transition-colors group cursor-pointer" onClick={onShowServices} type="button">
-            <svg className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" viewBox="0 0 24 24">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-            <span>Back to all services</span>
-          </button>
-          <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-            <div>
-              {activeSubService && (
-                <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold text-[#67B529]">
-                  <span className="uppercase tracking-wider">{service?.name}</span>
-                  <span>/</span>
-                  <span className="text-[#003F86]">{activeSubService.name}</span>
-                </div>
-              )}
-              <h1 className="text-2xl font-bold leading-tight text-[#003F86]">
-                {activeSubService ? activeSubService.name : getServiceTitle(service)}
-              </h1>
-              
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-blue-900">
+      {/* Desktop header: title + description on the left, quick facts (rating, services, starting price) on the right. */}
+      <section className="hidden lg:block border-b border-blue-100 bg-gradient-to-r from-[#EEF5FF] via-[#F8FBFF] to-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-10 px-5 py-6 lg:px-8">
+          <div className="min-w-0 flex-1">
+            <button className="group mb-3 inline-flex cursor-pointer items-center gap-1.5 text-blue-700 transition-colors hover:text-[#003F86]" onClick={onShowServices} type="button">
+              <svg className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" viewBox="0 0 24 24">
+                <path d="M19 12H5M12 19l-7-7 7-7" />
+              </svg>
+              {/* Size on the span: the global button font reset overrides text-* on the button itself. */}
+              <span className="text-xs font-semibold">Back to all services</span>
+            </button>
+            {activeSubService && (
+              <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold text-[#3B7712]">
+                <span className="uppercase tracking-wider">{service?.name}</span>
+                <span className="text-slate-300">/</span>
+                <span className="text-[#003F86]">{activeSubService.name}</span>
+              </div>
+            )}
+            <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-[#003F86]">
+              {activeSubService ? activeSubService.name : getServiceTitle(service)}
+            </h1>
+          </div>
+
+          {(() => {
+            const prices = packages.map((item) => getPackageAmount(item.price)).filter((value) => value > 0)
+            const startingPrice = prices.length ? Math.min(...prices) : 0
+            const factCard = 'flex min-w-[132px] flex-col justify-center rounded-xl border border-blue-100 bg-white px-4 py-3 shadow-[0_1px_3px_rgba(0,63,134,0.06)]'
+            return (
+              // Facts on top, the service description right under them (same width as the cards).
+              <div className="flex shrink-0 flex-col items-stretch gap-2.5">
+              <div className="flex items-stretch gap-3">
                 <button
-                  className="flex items-center gap-1.5 rounded-md text-left transition hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
+                  className={`${factCard} cursor-pointer text-left transition hover:border-blue-300 hover:shadow-md`}
                   onClick={() => setReviewsTarget({ type: 'service', item: service })}
                   type="button"
                 >
-                  <RatingStars rating={service.rating || 0} />
-                  <span className="rating-dotted-underline">{service.rating ? `${service.rating} rating` : 'No ratings yet'}</span>
+                  <span className="flex items-center gap-1.5 text-lg font-extrabold leading-tight text-[#003F86]">
+                    <svg aria-hidden="true" className="h-4 w-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.5 7.7l5.9-.9L10 1.5z" /></svg>
+                    {service.rating || '–'}
+                  </span>
+                  <span className="mt-0.5 text-xs font-semibold text-slate-500 rating-dotted-underline">{service.rating ? 'See reviews' : 'No ratings yet'}</span>
                 </button>
-                <span>{service.metadata?.bookings || ''}</span>
+                <div className={factCard}>
+                  <span className="text-lg font-extrabold leading-tight text-[#003F86]">{packages.length}</span>
+                  <span className="mt-0.5 text-xs font-semibold text-slate-500">{packages.length === 1 ? 'Service' : 'Services'} available</span>
+                </div>
+                {startingPrice ? (
+                  <div className={factCard}>
+                    <span className="text-lg font-extrabold leading-tight text-[#003F86]">Rs. {startingPrice.toLocaleString('en-IN')}</span>
+                    <span className="mt-0.5 text-xs font-semibold text-slate-500">Starting from</span>
+                  </div>
+                ) : null}
               </div>
-            </div>
-            <p className="max-w-xl text-xs leading-5 text-blue-800">{service.description}</p>
-          </div>
+              {service.description ? (
+                <p className="w-0 min-w-full text-xs leading-5 text-slate-600">{service.description}</p>
+              ) : null}
+              </div>
+            )
+          })()}
         </div>
       </section>
 
       <section className="mx-auto grid max-w-7xl gap-6 px-4 sm:px-5 py-2 lg:pt-3 lg:pb-8 lg:grid-cols-[300px_minmax(0,1fr)_320px] lg:px-8">
-        <aside className="hidden lg:block h-fit rounded-xl border border-blue-100 bg-white p-4 shadow-sm lg:sticky lg:top-[92px]">
+        <aside className="hidden lg:block h-fit rounded-xl border border-blue-100 bg-white p-4 shadow-sm lg:sticky lg:top-[108px]">
           <div className="flex items-center gap-3">
             <p className="shrink-0 text-sm font-bold text-blue-900">Select a service</p>
             <div className="h-px flex-1 bg-[#003F86]/10" />
           </div>
 
-          <div className="mt-3.5 grid grid-cols-3 items-start gap-x-4 gap-y-3">
+          <div className="mt-3.5 grid grid-cols-[repeat(3,minmax(0,1fr))] items-start gap-x-3 gap-y-3">
             {groups.map((group) => (
               <button
-                className="group grid min-h-[120px] grid-rows-[56px_1fr] justify-items-center text-center focus:outline-none cursor-pointer transition duration-200 hover:-translate-y-0.5"
+                className="group grid min-h-[120px] min-w-0 grid-rows-[56px_1fr] justify-items-center text-center focus:outline-none cursor-pointer transition duration-200 hover:-translate-y-0.5"
                 key={group.id}
                 onClick={() => {
                   setActiveGroup(group.id)
@@ -1075,13 +1138,13 @@ function ServiceDetailPage({
                   }`}
                 >
                   {group.image ? (
-                    <img className="h-full w-full object-cover rounded-[10px] p-0.5 transition duration-300 group-hover:scale-110" src={group.image} alt="" />
+                    <img loading="lazy" decoding="async" className="h-full w-full object-cover rounded-[10px] p-0.5 transition duration-300 group-hover:scale-110" src={group.image} {...thumbImg(group.image, 160)} alt="" />
                   ) : (
-                    <img className="h-full w-full object-cover rounded-[10px] p-0.5 transition duration-300 group-hover:scale-110" src={service?.image} alt="" />
+                    <img loading="lazy" decoding="async" className="h-full w-full object-cover rounded-[10px] p-0.5 transition duration-300 group-hover:scale-110" src={service?.image} {...thumbImg(service?.image, 160)} alt="" />
                   )}
                 </span>
-                <span className="mt-2 block min-h-[50px] w-full text-xs font-semibold capitalize leading-4">
-                  <span className="relative inline-block pb-0.5 transition-colors duration-200 group-hover:text-[#003F86]">
+                <span className="mt-2 block min-h-[50px] w-full min-w-0 text-xs font-semibold capitalize leading-4 [overflow-wrap:anywhere]">
+                  <span className="relative inline-block max-w-full pb-0.5 transition-colors duration-200 group-hover:text-[#003F86]">
                     {formatDisplayName(group.name)}
                     <span className="absolute bottom-0 left-1/2 h-[2px] w-0 -translate-x-1/2 rounded-full bg-[#003F86] transition-all duration-300 ease-out group-hover:w-full" />
                   </span>
@@ -1104,7 +1167,7 @@ function ServiceDetailPage({
               </div>
 
               <div className="divide-y divide-neutral-200/60 sm:divide-black/10">
-                {group.packages.map((item) => {
+                {group.packages.map((item, itemIndex) => {
                   const bannerMedia = item.banner_media || item.bannerMedia
                   const isVideo = isVideoMedia(bannerMedia)
                   const domId = `package-${String(item.id || item.name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
@@ -1116,29 +1179,29 @@ function ServiceDetailPage({
                       className={`flex flex-col transition-all duration-500 scroll-mt-28 ${
                         isHighlighted ? 'bg-blue-50/80 ring-2 ring-[#003F86] rounded-xl shadow-md' : ''
                       }`}
-                      key={`${group.id}-${item.name}`}
+                      key={`${group.id}-${item.id ?? item.name}-${itemIndex}`}
                     >
                       {bannerMedia ? (
                         <div className="px-3.5 pt-3 sm:px-5 sm:pt-4">
                           {isVideo ? (
-                            <div className="w-full overflow-hidden rounded-xl bg-black aspect-video sm:aspect-[21/9] max-h-60 relative shadow-xs border border-slate-300">
+                            <div className="w-full overflow-hidden rounded-xl bg-black aspect-video max-h-[480px] relative shadow-xs border border-slate-300">
                               <video
                                 autoPlay
-                                className="h-full w-full object-cover"
+                                className="h-full w-full object-contain"
                                 controls
                                 loop
                                 muted
                                 playsInline
                                 preload="auto"
-                                src={packageImageUrl(bannerMedia)}
+                                src={packageImageUrl(bannerMedia)} {...thumbImg(packageImageUrl(bannerMedia), 960)}
                               />
                             </div>
                           ) : (
-                            <div className="w-full overflow-hidden rounded-xl bg-slate-100 max-h-60 relative shadow-xs border border-slate-200/80">
-                              <img
+                            <div className="w-full overflow-hidden rounded-xl bg-slate-100 relative shadow-xs border border-slate-200/80">
+                              <img loading="lazy" decoding="async"
                                 alt={`${item.name} banner`}
-                                className="w-full max-h-60 object-cover"
-                                src={packageImageUrl(bannerMedia)}
+                                className="block w-full h-auto max-h-[480px] object-contain"
+                                src={packageImageUrl(bannerMedia)} {...thumbImg(packageImageUrl(bannerMedia), 960)}
                               />
                             </div>
                           )}
@@ -1147,64 +1210,143 @@ function ServiceDetailPage({
 
                       <article className="group flex items-start justify-between gap-3.5 sm:gap-5 px-4 py-3.5 sm:px-5 sm:py-4">
                         <div className="flex-1 min-w-0 pr-1 sm:pr-2">
-                          <h3 className="text-[16.5px] sm:text-[18px] font-bold leading-snug text-[#003F86]">{item.name}</h3>
+                          <h3 className="text-[15px] sm:text-[16.5px] font-bold leading-snug text-[#003F86]">{item.name}</h3>
 
                           <button
-                            className="mt-0.5 flex items-center gap-1 rounded-md text-left text-[9.5px] sm:text-[11px] text-blue-800 transition hover:text-blue-700 focus:outline-none"
+                            className="mt-0.5 flex items-center gap-1 rounded-md text-left text-[10.5px] sm:text-[11.5px] text-blue-800 transition hover:text-blue-700 focus:outline-none"
                             onClick={() => setReviewsTarget({ type: 'package', item })}
                             type="button"
                           >
-                            <span className="grid h-2.5 w-2.5 sm:h-3 sm:w-3 place-items-center rounded-full bg-blue-700 text-[6.5px] sm:text-[8px] font-bold leading-none text-white">
+                            <span className="grid h-3 w-3 sm:h-3.5 sm:w-3.5 place-items-center rounded-full bg-blue-700 text-[7px] sm:text-[9px] font-bold leading-none text-white">
                               ★
                             </span>
                             <span className="rating-dotted-underline font-normal text-neutral-600 sm:font-medium">{item.rating} ({item.jobs || 'New service'})</span>
                           </button>
 
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-neutral-600">
-                            <span className="text-[15px] sm:text-[16px] font-extrabold text-neutral-900">Rs. {item.price}</span>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11.5px] sm:text-xs text-neutral-600">
+                            <span className="text-[14.5px] sm:text-[15px] font-extrabold text-neutral-900">Rs. {item.price}</span>
                             {(item.originalPrice || item.original_price) && (
-                              <span className="text-[11px] sm:text-xs text-neutral-400 line-through font-normal">Rs. {item.originalPrice || item.original_price}</span>
+                              <span className="text-[11.5px] sm:text-xs text-neutral-400 line-through font-normal">Rs. {item.originalPrice || item.original_price}</span>
                             )}
                             <span className="text-neutral-300">•</span>
                             <span>{item.duration}</span>
                           </div>
 
-                          {item.description ? (
-                            <p className="mt-1.5 sm:mt-2 text-[12.5px] sm:text-[13px] leading-relaxed text-neutral-500 line-clamp-2">
+                          {isBuilderPackage(item) ? (
+                            <ul className="mt-2 space-y-1 border-t border-dashed border-slate-200 pt-2 text-[12px] sm:text-[12.5px] leading-snug text-neutral-600">
+                              {priceBuild(getBuilderConfig(item), getDefaultSelections(getBuilderConfig(item))).lines.map((line) => (
+                                <li className="flex gap-1.5" key={line.title}>
+                                  <span aria-hidden="true" className="text-neutral-400">•</span>
+                                  <span><span className="font-bold text-neutral-800">{line.title}</span>: {line.text}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : item.description ? (
+                            <p className="mt-1.5 sm:mt-2 text-[12px] sm:text-[12.5px] leading-relaxed text-neutral-500 line-clamp-2">
                               {item.description}
                             </p>
                           ) : null}
 
-                          <button
-                            className="mt-1.5 sm:mt-2 text-xs sm:text-[13px] font-extrabold text-blue-700 hover:text-blue-800 focus:outline-none inline-block"
-                            onClick={() => setSelectedDetails(item)}
-                            type="button"
-                          >
-                            View details
-                          </button>
+                          {isBuilderPackage(item) ? (
+                            <button
+                              className="mt-2.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-slate-800 hover:border-[#003F86] hover:text-[#003F86] focus:outline-none"
+                              onClick={() => {
+                                // Already in the cart: open with the customer's current picks so they edit that build.
+                                const inCart = cart.find((cartItem) => String(cartItem.id) === String(item.id) && cartItem.builderSelections?.length)
+                                setBuilderTarget({ pkg: item, selections: inCart?.builderSelections, quantity: inCart?.quantity })
+                              }}
+                              type="button"
+                            >
+                              <span className="text-[12.5px] sm:text-[13px] font-bold">Edit your package</span>
+                            </button>
+                          ) : (
+                            <button
+                              className="mt-1.5 sm:mt-2 text-[12.5px] sm:text-[13px] font-extrabold text-blue-700 hover:text-blue-800 focus:outline-none inline-block"
+                              onClick={() => setSelectedDetails(item)}
+                              type="button"
+                            >
+                              View details
+                            </button>
+                          )}
                         </div>
 
-                        <div className="flex flex-col items-center shrink-0 w-[94px] sm:w-32 md:w-36 pt-0.5">
-                          <div className="relative h-[94px] w-[94px] sm:h-32 sm:w-32 md:h-36 md:w-36 overflow-hidden rounded-xl bg-slate-100 shadow-xs sm:shadow-sm border border-slate-200/80">
+                        <div className="flex flex-col items-center shrink-0 w-[108px] sm:w-36 md:w-40 pt-0.5">
+                          <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-slate-100">
                             {item.offer && (
-                              <div className="absolute left-1 right-1 sm:left-2 sm:right-2 top-0 z-10 rounded-b-xs sm:rounded-b-md bg-[#167634] px-1 sm:px-2 py-0.5 text-center text-[9px] sm:text-[11px] font-extrabold text-white shadow-xs truncate">
+                              <div className="absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)] rounded-md bg-[#167634] px-1.5 sm:px-2 py-0.5 text-center text-[10px] sm:text-xs font-extrabold text-white shadow-sm truncate">
                                 {item.offer}
                               </div>
                             )}
-                            <img
-                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                              src={packageImageUrl(item.image || service.image)}
-                              alt={item.name}
-                            />
+                            {/* Image opens the same "View details" modal as the link. */}
+                            <button
+                              aria-label={`View details of ${item.name}`}
+                              className="block h-full w-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              onClick={() => setSelectedDetails(item)}
+                              type="button"
+                            >
+                              <img loading="lazy" decoding="async"
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                src={packageImageUrl(item.image || service.image)} {...thumbImg(packageImageUrl(item.image || service.image), 240)}
+                                alt={item.name}
+                              />
+                            </button>
                           </div>
+                          {isBuilderPackage(item) ? (() => {
+                            const builderQty = getBuilderCartCount(item)
+                            // One cart line per package (see replaceBuilderCartLine); − / + change that line.
+                            // Older carts may still hold several lines, so act on the latest one.
+                            const lastBuild = [...cart].reverse().find((cartItem) => String(cartItem.id) === String(item.id))
+                            const lastKey = lastBuild ? getCartItemKey(lastBuild) : ''
+
+                            if (!builderQty) {
+                              return (
+                                <button
+                                  className="relative z-10 -mt-3 sm:-mt-5 h-8 sm:h-9 min-w-[84px] sm:min-w-24 rounded-lg border border-blue-300 bg-white px-3 text-blue-700 shadow-md hover:border-blue-500"
+                                  onClick={() => onAddToCart({ ...makeBuilderCartItem(item), serviceName: service.name, groupName: formatDisplayName(group.name) })}
+                                  type="button"
+                                >
+                                  <span className="text-[13px] sm:text-sm font-bold">Add</span>
+                                </button>
+                              )
+                            }
+
+                            return (
+                                <div className="relative z-10 -mt-3 sm:-mt-5 grid h-8 sm:h-9 min-w-[84px] sm:min-w-24 grid-cols-3 items-center overflow-hidden rounded-lg border border-blue-300 bg-white text-blue-700 shadow-md">
+                                  <button aria-label={`Remove one ${item.name}`} className="h-full px-2 hover:bg-blue-50" onClick={() => onUpdateQuantity(lastKey, Number(lastBuild.quantity || 0) - 1)} type="button">
+                                    <span className="text-base sm:text-lg font-bold leading-none">−</span>
+                                  </button>
+                                  <span className="text-center text-[13px] sm:text-sm font-bold text-[#003F86]">{builderQty}</span>
+                                  <button aria-label={`Add one more ${item.name}`} className="h-full px-2 hover:bg-blue-50" onClick={() => onUpdateQuantity(lastKey, Number(lastBuild.quantity || 0) + 1)} type="button">
+                                    <span className="text-base sm:text-lg font-bold leading-none">+</span>
+                                  </button>
+                                </div>
+                            )
+                          })() : (
                           <QuantityStepper
-                            className="relative z-10 -mt-3 sm:-mt-5 h-7 sm:h-8 min-w-[76px] sm:min-w-20 text-xs sm:text-sm shadow-md"
+                            className="relative z-10 -mt-3 sm:-mt-5 h-8 sm:h-9 min-w-[84px] sm:min-w-24 text-[13px] sm:text-sm shadow-md"
                             item={{ ...item, serviceName: service.name, groupName: formatDisplayName(group.name), originalPrice: item.originalPrice || item.original_price }}
-                            onAdd={onAddToCart}
+                            // Packages with options: Add first shows the options so the customer picks one.
+                            onAdd={(cartItem) => (
+                              getPackageOptions(item).length > 1 && !getPackageQuantity(item)
+                                ? setSelectedDetails(item)
+                                : onAddToCart(cartItem)
+                            )}
                             onUpdateQuantity={onUpdateQuantity}
                             quantity={getPackageQuantity(item)}
                           />
-                          {item.optionCount && <p className="mt-1 text-[10px] sm:text-xs font-semibold text-blue-700 text-center leading-tight">{item.optionCount}</p>}
+                          )}
+                          {getPackageOptions(item).length > 1 ? (
+                            <button
+                              className="mt-1 text-blue-700 text-center hover:underline focus:outline-none"
+                              onClick={() => setSelectedDetails(item)}
+                              type="button"
+                            >
+                              {/* Size on the span: the global button font reset overrides text-* on the button itself. */}
+                              <span className="text-[11px] sm:text-xs font-semibold leading-tight">
+                                {getPackageOptions(item).length - 1} {getPackageOptions(item).length - 1 === 1 ? 'Option' : 'Options'}
+                              </span>
+                            </button>
+                          ) : null}
                         </div>
                       </article>
                     </div>
@@ -1215,7 +1357,7 @@ function ServiceDetailPage({
           ))}
         </div>
 
-        <aside className="hidden lg:block h-fit lg:sticky lg:top-[92px] space-y-3.5">
+        <aside className="hidden lg:block h-fit lg:sticky lg:top-[108px] space-y-3.5">
           <div className="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
             <h2 className="text-base font-bold text-[#003F86]">Cart</h2>
             {displayCart.length === 0 ? (
@@ -1230,12 +1372,52 @@ function ServiceDetailPage({
                 {displayCart.map((item) => {
                   const qty = Number(item.quantity || 0)
                   const lineTotal = getPackageAmount(item.price) * qty
+                  const cartKey = getCartItemKey(item)
+
+                  // "Make your own package" build: stepper, picks as a list and an Edit package link.
+                  if (item.builderSelections?.length) {
+                    const originalTotal = getPackageAmount(item.originalPrice || item.original_price) * qty
+                    const sourcePackage = (service?.packages || []).find((pkg) => String(pkg.id) === String(item.id)) || item
+                    return (
+                      <div className="border-b border-blue-50 pb-2.5 text-[#003F86] last:border-b-0" key={cartKey}>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="min-w-0 flex-1 text-[13px] font-bold leading-snug">{item.name}</p>
+                          <div className="shrink-0 text-right tabular-nums leading-tight">
+                            <p className="text-[13px] font-bold">Rs. {lineTotal.toLocaleString('en-IN')}</p>
+                            {originalTotal > lineTotal ? (
+                              <p className="text-[11px] text-slate-400 line-through">Rs. {originalTotal.toLocaleString('en-IN')}</p>
+                            ) : null}
+                          </div>
+                        </div>
+                        <BuilderCartDetails
+                          item={item}
+                          onEdit={() => setBuilderTarget({ pkg: sourcePackage, selections: item.builderSelections, quantity: qty })}
+                          trailing={(
+                          <div className="flex h-7 items-center overflow-hidden rounded-md border border-blue-200 bg-white text-blue-700">
+                            <button aria-label={`Remove one ${item.name}`} className="grid h-full w-7 place-items-center hover:bg-blue-50" onClick={() => onUpdateQuantity(cartKey, qty - 1)} type="button">
+                              <span className="text-sm font-bold leading-none">−</span>
+                            </button>
+                            <span className="min-w-6 text-center text-xs font-bold">{qty}</span>
+                            <button aria-label={`Add one more ${item.name}`} className="grid h-full w-7 place-items-center hover:bg-blue-50" onClick={() => onUpdateQuantity(cartKey, qty + 1)} type="button">
+                              <span className="text-sm font-bold leading-none">+</span>
+                            </button>
+                          </div>
+                          )}
+                        />
+                      </div>
+                    )
+                  }
 
                   return (
                     <div className="flex items-start justify-between gap-3 text-xs text-[#003F86]" key={getCartItemKey(item)}>
-                      <p className="min-w-0 font-semibold leading-snug">
-                        {qty} x {item.name}
-                      </p>
+                      <div className="min-w-0">
+                        <p className="font-semibold leading-snug">
+                          {qty} x {item.name}
+                        </p>
+                        {getItemBuilderLines(item).map((line) => (
+                          <p className="mt-0.5 text-[11px] font-normal leading-snug text-slate-500" key={line}>{line}</p>
+                        ))}
+                      </div>
                       <p className="shrink-0 font-semibold tabular-nums">
                         Rs. {lineTotal.toLocaleString('en-IN')}
                       </p>
@@ -1243,19 +1425,18 @@ function ServiceDetailPage({
                   )
                 })}
                 <div className="border-t border-blue-100 pt-2.5">
-                  <div className="flex justify-between text-xs font-bold text-[#003F86]">
+                  <div className="flex justify-between text-sm font-bold text-[#003F86]">
                     <span>Total</span>
                     <span>Rs. {Number(cartTotal).toLocaleString('en-IN')}</span>
                   </div>
-                  <div className="mt-2 flex justify-end">
-                    <button
-                      className="rounded-md bg-[#003F86] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0054A6]"
-                      onClick={onOpenCart}
-                      type="button"
-                    >
-                      Continue
-                    </button>
-                  </div>
+                  <button
+                    className="mt-2.5 w-full rounded-lg bg-[#003F86] py-2 text-white hover:bg-[#0054A6]"
+                    onClick={onOpenCart}
+                    type="button"
+                  >
+                    {/* Size on the span: the global button font reset overrides text-* on the button itself. */}
+                    <span className="text-sm font-bold">Continue</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -1316,20 +1497,52 @@ function ServiceDetailPage({
       </section>
 
       <PackageDetailsModal
+        key={selectedDetails?.name || 'no-package'}
         item={selectedDetails}
         brands={brands}
         cart={cart}
-        onAdd={(addedItem) => onAddToCart({ ...addedItem, serviceName: service.name, originalPrice: addedItem.originalPrice || addedItem.original_price })}
+        onAdd={(addedItem) => {
+          const cartItem = isBuilderPackage(addedItem) && !addedItem.builderSelections ? makeBuilderCartItem(addedItem) : addedItem
+          onAddToCart({ ...cartItem, serviceName: service.name, originalPrice: cartItem.originalPrice || cartItem.original_price })
+        }}
         onClose={() => {
           setSelectedDetails(null)
           onClearSelectedPackage?.()
         }}
+        optionPackages={selectedDetails ? getPackageOptions(selectedDetails) : []}
         onOpenReviews={(item) => setReviewsTarget({ type: 'package', item })}
         onSaveReview={onSaveReview}
         onUpdateQuantity={onUpdateQuantity}
+        isLoggedIn={isLoggedIn}
+        onLogin={onLogin}
+        user={user}
+        getRateSubServiceIds={(pkg) => {
+          // A shortcut sub-service (Fan & Light) shares the rate items of the one it points at (Electrician).
+          const ownId = pkg?.sub_service_id
+          if (!ownId) return []
+          const subs = service?.sub_services || service?.subServices || []
+          const redirectId = subs.find((sub) => String(sub.id) === String(ownId))?.metadata?.redirect?.sub_service_id
+          return [...new Set([String(ownId), redirectId ? String(redirectId) : ''].filter(Boolean))]
+        }}
         reviews={reviews}
         serviceName={service.name}
       />
+
+      {builderTarget ? (
+        <PackageBuilderModal
+          initialSelections={builderTarget.selections}
+          // One cart line per package: saving replaces the package's line (keeping its quantity) instead of adding another.
+          onAddToCart={(cartItem) => replaceBuilderCartLine({
+            cart,
+            cartItem: { ...cartItem, serviceName: service.name },
+            quantity: builderTarget.quantity,
+            onAddToCart,
+            onUpdateQuantity,
+          })}
+          onClose={() => setBuilderTarget(null)}
+          pkg={builderTarget.pkg}
+        />
+      ) : null}
 
       {reviewsTarget && (
         <ReviewsModal
@@ -1410,8 +1623,8 @@ function ServiceDetailPage({
                 >
                   <div className="h-[76px] w-[76px] sm:h-[82px] sm:w-[82px] rounded-[15px] border border-black/5 shadow-xs p-2 flex items-center justify-center overflow-hidden transition-transform duration-200 group-hover:scale-105">
                     {item.image && (typeof item.image === 'string') && (item.image.startsWith('http') || item.image.startsWith('/') || item.image.endsWith('.png') || item.image.endsWith('.svg') || item.image.endsWith('.webp') || item.image.endsWith('.jpg') || item.image.endsWith('.jpeg')) ? (
-                      <img
-                        src={packageImageUrl(item.image)}
+                      <img loading="lazy" decoding="async"
+                        src={packageImageUrl(item.image)} {...thumbImg(packageImageUrl(item.image), 96)}
                         alt={item.name}
                         className="h-12 w-12 sm:h-14 sm:w-14 object-contain transition-transform duration-300 group-hover:scale-110 drop-shadow-xs"
                       />

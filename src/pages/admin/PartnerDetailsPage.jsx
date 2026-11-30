@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Swal from 'sweetalert2'
 import { ActionButton, Panel, StatusBadge } from '../../components/admin/AdminUI'
 import { buildVendorPublicPath, defaultMembership, IdentityCard } from '../../components/vendor/MembershipAssets'
-import { buildDocumentUrl } from '../../config/urls'
+import { buildDocumentUrl, buildFrontendUrl } from '../../config/urls'
 import { resolvePartnerProfilePictureUrl } from '../../utils/partnerProfile'
 import { adminApi } from '../../services/adminApi'
 import { notify } from '../../utils/feedback'
@@ -297,6 +297,112 @@ function StatusSummaryItem({ label, status, tone = 'emerald' }) {
   )
 }
 
+const referralStatusTone = {
+  Registered: 'bg-slate-100 text-slate-700 ring-slate-200',
+  'Pending Approval': 'bg-amber-50 text-amber-700 ring-amber-200',
+  Credited: 'bg-[#EEF9E8] text-[#2F7D14] ring-[#67B529]/30',
+  Rejected: 'bg-rose-50 text-rose-700 ring-rose-200',
+}
+
+const formatReferralMoney = (value) => `Rs. ${Number(value || 0).toLocaleString('en-IN')}`
+const formatReferralDate = (value) => (value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-')
+
+function ReferralDetailsModal({ code, link, onClose, onCopy, partnerName, referral }) {
+  const stats = referral?.stats || {}
+  const history = referral?.history || []
+  const statCards = [
+    ['Total referrals', stats.total_referrals || 0],
+    ['Successful registrations', stats.successful_registrations || 0],
+    ['Pending bonus', formatReferralMoney(stats.pending_bonus)],
+    ['Credited to wallet', formatReferralMoney(stats.credited_amount)],
+  ]
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/60 p-4 animate-modal-fade" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="w-full max-w-2xl overflow-hidden rounded-lg bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="text-lg font-black text-slate-800">Referral details</h3>
+            <p className="truncate text-xs font-semibold text-slate-500">{partnerName}</p>
+          </div>
+          <button aria-label="Close" className="grid h-9 w-9 place-items-center rounded-lg text-xl font-black text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" onClick={onClose} type="button">×</button>
+        </div>
+
+        <div className="grid max-h-[75vh] gap-4 overflow-y-auto p-5">
+          {referral && !referral.enabled ? (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Referral program is turned off in Settings. New referrals will not earn a bonus.</p>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
+            <div className="rounded-lg border-2 border-dashed border-[#67B529] bg-[#EEF9E8] px-5 py-3 text-center">
+              <p className="text-[11px] font-black uppercase text-[#2F6412]">Referral ID</p>
+              <p className="mt-1 font-mono text-2xl font-black tracking-widest text-slate-900">{code}</p>
+              <button className="mt-1 text-xs font-bold text-[#2F7D14] underline" onClick={() => onCopy(code, 'Referral ID')} type="button">Copy ID</button>
+            </div>
+            <div className="grid content-center gap-2">
+              <p className="text-[11px] font-black uppercase text-slate-400">Referral link</p>
+              <a className="break-all rounded-md bg-slate-50 px-3 py-2 text-xs font-semibold text-[#003F86] underline ring-1 ring-slate-200" href={link} rel="noreferrer" target="_blank">{link}</a>
+              <div className="flex flex-wrap gap-2">
+                <SideAction onClick={() => onCopy(link, 'Referral link')}>Copy link</SideAction>
+                <SideAction onClick={() => window.open(link, '_blank', 'noopener')}>Open link</SideAction>
+              </div>
+              {referral?.bonus_amount ? (
+                <p className="text-xs font-semibold text-slate-500">Current bonus per successful referral: <span className="font-black text-slate-800">{formatReferralMoney(referral.bonus_amount)}</span></p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {statCards.map(([label, value]) => (
+              <div className="rounded-lg border border-slate-200 p-3" key={label}>
+                <p className="text-[10px] font-black uppercase text-slate-400">{label}</p>
+                <p className="mt-1 text-lg font-black text-slate-900">{value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="overflow-hidden rounded-lg border border-slate-200">
+            <p className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-black uppercase text-slate-500">Referral history</p>
+            {history.length === 0 ? (
+              <p className="px-4 py-5 text-sm font-semibold text-slate-500">This partner has not referred anyone yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-xs">
+                  <thead className="text-[10px] font-black uppercase text-slate-400">
+                    <tr>
+                      <th className="px-4 py-2">Referred vendor</th>
+                      <th className="px-4 py-2">Registered</th>
+                      <th className="px-4 py-2">KYC</th>
+                      <th className="px-4 py-2">First booking</th>
+                      <th className="px-4 py-2">Bonus</th>
+                      <th className="px-4 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
+                    {history.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-4 py-2 font-bold text-slate-900">{item.referred_name || 'Vendor'}</td>
+                        <td className="px-4 py-2">{formatReferralDate(item.registered_at)}</td>
+                        <td className="px-4 py-2">{item.kyc_status}</td>
+                        <td className="px-4 py-2">{item.first_booking_no || '-'}</td>
+                        <td className="px-4 py-2">{item.bonus_amount > 0 ? formatReferralMoney(item.bonus_amount) : '-'}</td>
+                        <td className="px-4 py-2">
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${referralStatusTone[item.status] || referralStatusTone.Registered}`}>{item.status}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <p className="text-[11px] font-semibold text-slate-400">Approve, reject or adjust bonuses from Finance &gt; Vendor Referrals.</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function SideAction({ children, tone = 'default', ...props }) {
   const tones = {
     default: 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50',
@@ -465,10 +571,22 @@ function PartnerDetailsPage({ adminProfile, onBackHome, onOpenPartnerEdit, onTab
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [isIdCardOpen, setIsIdCardOpen] = useState(false)
+  const [isReferralOpen, setIsReferralOpen] = useState(false)
   const [idCardEdit, setIdCardEdit] = useState(null)
   const [idCardSaving, setIdCardSaving] = useState(false)
   const [idCardDownloading, setIdCardDownloading] = useState(false)
   const idCardDownloadRef = useRef(null)
+
+  const referralCode = overview?.referral?.code || partner?.referral_code || ''
+  const referralLink = referralCode ? buildFrontendUrl(`become-service-provider?ref=${encodeURIComponent(referralCode)}`) : ''
+  const copyReferralValue = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      notify(`${label} copied`, { tone: 'success' })
+    } catch {
+      notify('Unable to copy. Please copy it manually.', { tone: 'error' })
+    }
+  }
 
   const loadPartner = async () => {
     setLoading(true)
@@ -853,6 +971,7 @@ function PartnerDetailsPage({ adminProfile, onBackHome, onOpenPartnerEdit, onTab
                     )}
                     {canViewPartner && (
                       <>
+                        {referralCode ? <SideAction onClick={() => setIsReferralOpen(true)}>Referral</SideAction> : null}
                         <SideAction onClick={() => setIsIdCardOpen(true)}>View ID Card</SideAction>
                         <SideAction onClick={() => window.open(publicPath, '_blank')}>View Certificate</SideAction>
                       </>
@@ -1038,8 +1157,19 @@ function PartnerDetailsPage({ adminProfile, onBackHome, onOpenPartnerEdit, onTab
           </>
         )}
       </div>
+      {isReferralOpen && (
+        <ReferralDetailsModal
+          code={referralCode}
+          link={referralLink}
+          onClose={() => setIsReferralOpen(false)}
+          onCopy={copyReferralValue}
+          partnerName={partner.business_name || partner.name}
+          referral={overview?.referral}
+        />
+      )}
+
       {isIdCardOpen && (
-        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/50 backdrop-blur-md p-4 animate-modal-fade">
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/60 p-4 animate-modal-fade">
           <div className="w-full max-w-md overflow-hidden rounded-lg bg-white shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
               <h3 className="mr-auto text-lg font-black text-slate-800">{idCardEdit ? 'Edit ID card details' : 'Vendor ID Card'}</h3>

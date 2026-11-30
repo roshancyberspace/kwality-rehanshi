@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildBackendUrl, toBrowserPath } from '../../config/urls'
+import { thumbImg } from '../../utils/thumbnails'
 
 const resolveImageUrl = (image) => {
   if (!image) return ''
@@ -20,15 +21,59 @@ const resolveHref = (url) => {
   return `/${trimmed.replace(/^\/+/, '')}`
 }
 
+// Banner colours are picked in admin. The header text on the banner is white, so a light banner colour is darkened
+// just enough for white text to stay readable (WCAG AA); any admin text colour that would then be unreadable on it
+// falls back to white.
+const parseColor = (value) => {
+  const text = String(value || '').trim()
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)
+  if (hex) {
+    const digits = hex[1].length === 3 ? hex[1].split('').map((d) => d + d).join('') : hex[1]
+    return [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16))
+  }
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(text)
+  return rgb ? rgb.slice(1, 4).map(Number) : null
+}
+const luminance = (rgb) => {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+const WHITE = [255, 255, 255]
+const readableBg = (color) => {
+  let rgb = parseColor(color)
+  if (!rgb) return color
+  // 5.5 rather than 4.5 so slightly translucent white text (white/90) passes too.
+  for (let step = 0; step < 40 && contrast(rgb, WHITE) < 5.5; step += 1) {
+    rgb = rgb.map((v) => Math.round(v * 0.94))
+  }
+  return `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+const readableText = (color, bg) => {
+  const fg = parseColor(color)
+  const back = parseColor(bg)
+  if (!fg || !back) return color
+  return contrast(fg, back) >= 4.5 ? color : '#ffffff'
+}
+const readableHtml = (html, bg) => String(html || '')
+  .replace(/(\scolor=["'])([^"']+)(["'])/gi, (match, start, color, end) => `${start}${readableText(color, bg)}${end}`)
+  .replace(/((?:^|[;"'\s])color\s*:\s*)(#[0-9a-f]{3,6}|rgba?\([^)]*\))/gi, (match, start, color) => `${start}${readableText(color, bg)}`)
+
 const stripHtml = (value = '') => String(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 
-function SlideContent({ slide }) {
+function SlideContent({ slide, bg }) {
   const subtitle = slide.subtitle || ''
-  const titleHtml = slide.title || ''
-  const bodyHtml = slide.body || ''
+  const titleHtml = readableHtml(slide.title, bg)
+  const bodyHtml = readableHtml(slide.body, bg)
   const buttonText = slide.buttonText || slide.button_text || ''
   const href = resolveHref(slide.buttonUrl || slide.button_url)
-  const buttonColor = slide.buttonColor || slide.button_color || '#FFFFFF'
+  const buttonColor = readableText(slide.buttonColor || slide.button_color || '#FFFFFF', bg)
   const imageUrl = resolveImageUrl(slide.image)
 
   const cta = buttonText ? (
@@ -56,10 +101,27 @@ function SlideContent({ slide }) {
     '[&_p]:m-0 [&_font]:!text-[15px] [&_span]:!text-[15px] [&_b]:font-extrabold [&_strong]:font-extrabold'
 
   return (
-    <div className="grid min-h-[132px] grid-cols-[1.15fr_0.85fr] items-center gap-2 px-4 pb-5 pt-2">
-      <div className="flex min-w-0 flex-col items-start justify-center gap-1.5 py-1">
+    <div className="relative flex min-h-[176px] items-center overflow-hidden px-4 pb-6 pt-3">
+      {/* Large image fills the right side and melts into the banner colour, so there is no visible seam. */}
+      {imageUrl ? (
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-[60%]">
+          {/* Fade the image itself (mask) instead of overlaying a colour: no 1px edge line between image and banner. */}
+          <img decoding="async"
+            alt={stripHtml(titleHtml) || subtitle || 'Promo'}
+            className="h-full w-full object-cover object-center"
+            draggable={false}
+            src={imageUrl} {...thumbImg(imageUrl, 480)}
+            style={{
+              WebkitMaskImage: 'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 14%, #000 38%)',
+              maskImage: 'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 14%, #000 38%)',
+            }}
+          />
+        </div>
+      ) : null}
+
+      <div className="relative z-10 flex min-w-0 max-w-[52%] flex-col items-start justify-center gap-1.5 py-1">
         {subtitle ? (
-          <p className="text-[11px] font-medium leading-none text-white/90">{subtitle}</p>
+          <p className="text-[11px] font-medium leading-none text-white">{subtitle}</p>
         ) : null}
 
         {titleHtml ? (
@@ -67,7 +129,7 @@ function SlideContent({ slide }) {
         ) : null}
 
         {bodyHtml ? (
-          <div className={`${richTextClass} !font-semibold opacity-95 [&_*]:!font-semibold`} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+          <div className={`${richTextClass} !font-semibold [&_*]:!font-semibold`} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
         ) : null}
 
         {cta && href ? (
@@ -90,17 +152,6 @@ function SlideContent({ slide }) {
         )}
       </div>
 
-      <div className="relative h-[118px] overflow-hidden">
-        {imageUrl ? (
-          <img
-            alt={stripHtml(titleHtml) || subtitle || 'Promo'}
-            className="h-full w-full object-cover object-top"
-            draggable={false}
-            src={imageUrl}
-          />
-        ) : null}
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-[var(--banner-bg)] to-transparent" />
-      </div>
     </div>
   )
 }
@@ -110,7 +161,7 @@ function MobilePromoCarousel({ slides: slidesProp = [], overlayTop = null }) {
   const scrollRef = useRef(null)
   const [activeIndex, setActiveIndex] = useState(0)
 
-  const activeBg = slides[activeIndex]?.bgColor || slides[activeIndex]?.bg_color || '#6D28D9'
+  const activeBg = readableBg(slides[activeIndex]?.bgColor || slides[activeIndex]?.bg_color || '#6D28D9')
 
   const syncActiveIndex = () => {
     const row = scrollRef.current
@@ -121,9 +172,21 @@ function MobilePromoCarousel({ slides: slidesProp = [], overlayTop = null }) {
     setActiveIndex(Math.min(Math.max(next, 0), Math.max(slides.length - 1, 0)))
   }
 
+  // Autoplay starts on the visitor's first interaction (scroll, touch, key). Rotating the whole coloured header while
+  // the page is still loading keeps it from ever settling visually, which hurts Speed Index and distracts on load.
+  const [autoplay, setAutoplay] = useState(false)
+  useEffect(() => {
+    if (autoplay || slides.length <= 1) return undefined
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
+    const events = ['pointerdown', 'touchstart', 'scroll', 'keydown', 'wheel']
+    const start = () => setAutoplay(true)
+    events.forEach((name) => window.addEventListener(name, start, { once: true, passive: true }))
+    return () => events.forEach((name) => window.removeEventListener(name, start))
+  }, [autoplay, slides.length])
+
   useEffect(() => {
     const row = scrollRef.current
-    if (!row || slides.length <= 1) return undefined
+    if (!row || slides.length <= 1 || !autoplay) return undefined
 
     const interval = setInterval(() => {
       const width = row.clientWidth
@@ -134,7 +197,7 @@ function MobilePromoCarousel({ slides: slidesProp = [], overlayTop = null }) {
     }, 4000)
 
     return () => clearInterval(interval)
-  }, [slides.length])
+  }, [slides.length, autoplay])
 
   if (!slides.length) return null
 
@@ -149,14 +212,14 @@ function MobilePromoCarousel({ slides: slidesProp = [], overlayTop = null }) {
           onScroll={syncActiveIndex}
         >
           {slides.map((slide) => {
-            const bg = slide.bgColor || slide.bg_color || activeBg
+            const bg = readableBg(slide.bgColor || slide.bg_color) || activeBg
             return (
               <div
                 className="w-full min-w-full max-w-full shrink-0 snap-start"
                 key={slide.id || slide.image}
                 style={{ backgroundColor: bg, '--banner-bg': bg }}
               >
-                <SlideContent slide={slide} />
+                <SlideContent slide={slide} bg={bg} />
               </div>
             )
           })}

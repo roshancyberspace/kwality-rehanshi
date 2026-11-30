@@ -1,4 +1,5 @@
-import Swal from 'sweetalert2'
+// sweetalert2 is loaded the first time a dialog opens instead of with every page.
+const loadSwal = () => import('sweetalert2').then((module) => module.default)
 
 export const toastEventName = 'app-toast'
 
@@ -25,6 +26,7 @@ const compactAlertClasses = {
 }
 
 export const askAppConfirmation = async ({ confirmButtonText = 'Yes, continue', text, title, tone = 'question' }) => {
+  const Swal = await loadSwal()
   const result = await Swal.fire({
     cancelButtonColor: '#64748b',
     cancelButtonText: 'Cancel',
@@ -51,6 +53,7 @@ export const askAppTextInput = async ({
   title,
   tone = 'question',
 }) => {
+  const Swal = await loadSwal()
   const result = await Swal.fire({
     cancelButtonColor: '#64748b',
     cancelButtonText,
@@ -83,10 +86,10 @@ export const askAppTextInput = async ({
 }
 
 export const showAppError = (title, text) =>
-  Swal.fire({
+  loadSwal().then((Swal) => Swal.fire({
     confirmButtonColor: '#e11d48',
     customClass: compactAlertClasses,
     icon: 'error',
     text,
     title,
-  })
+  }))

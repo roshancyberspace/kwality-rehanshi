@@ -12,12 +12,14 @@ import {
   serializeSidebarNavOrder,
 } from '../config/adminNav'
 import SidebarNavOrderEditor from '../components/SidebarNavOrderEditor'
+import PasswordInput from '../../../components/common/PasswordInput'
 
 const settingTabs = [
   { group: 'branding', title: 'Branding', subtitle: 'Logo, app name and footer intro.' },
   { group: 'contact', title: 'Contact Details', subtitle: 'Phone, email, address and service area text.' },
   { group: 'social_links', title: 'Social Links', subtitle: 'Social platform icons and footer links.' },
   { group: 'payment_methods', title: 'Payment Methods', subtitle: 'Cash, wallet and online gateway controls.' },
+  { group: 'service_fee', title: 'Service Fee', subtitle: 'Fee amount, type and conditions charged at checkout.' },
   { group: 'auto_assignment', title: 'Auto Assignment', subtitle: 'Automatic admin approval and vendor assignment for new bookings.' },
   { group: 'vendor_referral', title: 'Vendor Referral', subtitle: 'Referral bonus amount and approval rules for vendor invites.' },
   { group: 'sidebar_nav', title: 'Sidebar Menu', subtitle: 'Rearrange admin sidebar groups and links.' },
@@ -45,10 +47,21 @@ const settingFields = {
     ['powered_by_text', 'Powered by text', 'text'],
     ['footer_bottom_text', 'Footer bottom text', 'text'],
   ],
+  service_fee: [
+    ['enabled', 'Charge service fee at checkout', 'checkbox'],
+    ['label', 'Fee label (shown to customers)', 'text'],
+    ['fee_type', 'Fee type', 'select'],
+    ['amount', 'Fee amount (Rs. for Flat, % of item total for Percentage)', 'number'],
+    ['min_order', 'Charge the fee only when item total is at least (Rs.)', 'number'],
+    ['free_above', 'No fee when item total is this much or more (Rs., 0 = never free)', 'number'],
+    ['max_fee', 'Maximum fee for Percentage type (Rs., 0 = no cap)', 'number'],
+    ['applies_to', 'Charge the fee only on services whose name contains (comma separated, e.g. salon; blank = all services)', 'text'],
+  ],
   vendor_referral: [
     ['enabled', 'Referral program enabled', 'checkbox'],
     ['bonus_amount', 'Bonus per successful referral (Rs. 50 - 100)', 'number'],
     ['auto_credit', 'Credit bonus automatically (flagged referrals always need approval)', 'checkbox'],
+    ['min_redeem_amount', 'Minimum referral redeem amount (Rs.)', 'number'],
   ],
   auto_assignment: [
     ['auto_approve', 'Automatic Admin Approval', 'checkbox', 'half', 'Automatically approve new customer bookings.'],
@@ -70,9 +83,20 @@ const gatewayFields = {
   custom: [['mode', 'Mode'], ['public_key', 'Public key'], ['secret_key', 'Secret key']],
   paypal: [['mode', 'Mode'], ['client_id', 'Client ID'], ['client_secret', 'Client secret']],
   phonepe: [['mode', 'Mode'], ['merchant_id', 'Merchant ID'], ['salt_key', 'Salt key'], ['salt_index', 'Salt index']],
-  razorpay: [['mode', 'Mode'], ['public_key', 'Key ID'], ['secret_key', 'Key secret']],
+  razorpay: [['mode', 'Mode'], ['public_key', 'Key ID'], ['secret_key', 'Key secret'], ['webhook_secret', 'Webhook secret']],
 }
 const corePaymentKeys = ['cod', 'wallet']
+const socialIconOptions = [
+  ['', 'Auto (by name)'],
+  ['facebook', 'Facebook'],
+  ['instagram', 'Instagram'],
+  ['linkedin', 'LinkedIn'],
+  ['youtube', 'YouTube'],
+  ['x', 'X / Twitter'],
+  ['whatsapp', 'WhatsApp'],
+  ['link', 'Generic link'],
+]
+
 const socialDefaults = [
   ['facebook', 'Facebook'],
   ['instagram', 'Instagram'],
@@ -101,10 +125,21 @@ const defaults = {
     footer_bottom_text: 'Transparent pricing | Trained professionals | Quality assured',
     powered_by_text: 'Powered by KwalityCareServices',
   },
+  service_fee: {
+    amount: '49',
+    enabled: '1',
+    fee_type: 'flat',
+    applies_to: 'salon',
+    free_above: '1000',
+    label: 'Tax & Fees',
+    max_fee: '0',
+    min_order: '0',
+  },
   vendor_referral: {
     auto_credit: '1',
     bonus_amount: '50',
     enabled: '1',
+    min_redeem_amount: '50',
   },
   auto_assignment: {
     auto_approve: '1',
@@ -123,7 +158,9 @@ function SettingsView() {
   const [form, setForm] = useState(defaults)
   const [logoUpload, setLogoUpload] = useState(null)
   const [logoUploadMode, setLogoUploadMode] = useState('file')
-  const [socialLinks, setSocialLinks] = useState(socialDefaults.map(([key, label]) => ({ key, label, url: '' })))
+  const [openMethods, setOpenMethods] = useState({})
+  const toggleMethod = (key) => setOpenMethods((current) => ({ ...current, [key]: !current[key] }))
+  const [socialLinks, setSocialLinks] = useState(socialDefaults.map(([key, label]) => ({ icon: key, key, label, url: '' })))
   const [paymentMethods, setPaymentMethods] = useState(paymentDefaults.map(([key, label, description]) => ({
     description,
     enabled: key === 'cod',
@@ -179,6 +216,7 @@ function SettingsView() {
           salt_index: setting?.metadata?.salt_index || '',
           salt_key: setting?.metadata?.salt_key || '',
           secret_key: setting?.metadata?.secret_key || '',
+          webhook_secret: setting?.metadata?.webhook_secret || '',
         }
       }))
 
@@ -190,6 +228,7 @@ function SettingsView() {
           .map((setting) => ({ fallbackLabel: setting.metadata?.label || setting.key, key: setting.key, setting })),
       ]
       setSocialLinks(socialRows.map(({ key, fallbackLabel, setting }) => ({
+        icon: setting?.metadata?.icon ?? (socialDefaultKeys.includes(key) ? key : ''),
         key,
         label: setting?.metadata?.label || fallbackLabel,
         url: setting?.value || '',
@@ -254,12 +293,13 @@ function SettingsView() {
   const addSocialLink = () => {
     const nextIndex = socialLinks.length + 1
     setSocialLinks((current) => [
-      ...current,
       {
+        icon: '',
         key: `custom_social_${nextIndex}`,
         label: `Custom Social ${nextIndex}`,
         url: '',
       },
+      ...current,
     ])
   }
 
@@ -286,6 +326,16 @@ function SettingsView() {
   }
 
   const saveCurrentGroup = async () => {
+    if (activeGroup === 'service_fee') {
+      const minOrder = Number(form.service_fee?.min_order) || 0
+      const freeAbove = Number(form.service_fee?.free_above) || 0
+      // With "free above" at or below the minimum order, no order total would ever be charged the fee.
+      if (minOrder > 0 && freeAbove > 0 && freeAbove <= minOrder) {
+        setMessage('')
+        notify(`"Free above" (Rs.${freeAbove}) must be more than the minimum order (Rs.${minOrder}), otherwise the fee never applies. Set one of them to 0 or raise "Free above".`, { tone: 'error' })
+        return
+      }
+    }
     setIsLoading(true)
     setMessage('')
     try {
@@ -305,6 +355,7 @@ function SettingsView() {
             salt_index: method.salt_index || '',
             salt_key: method.salt_key || '',
             secret_key: method.secret_key || '',
+            webhook_secret: method.webhook_secret || '',
           },
           type: 'boolean',
           value: method.enabled ? '1' : '0',
@@ -313,7 +364,7 @@ function SettingsView() {
         await Promise.all(socialLinks.map((link) => saveSetting({
           group: 'social_links',
           key: link.key,
-          metadata: { label: link.label },
+          metadata: { icon: link.icon || '', label: link.label },
           type: 'url',
           value: link.url || '',
         })))
@@ -355,10 +406,10 @@ function SettingsView() {
       action={<ActionButton disabled={isLoading} onClick={saveCurrentGroup} tone="primary">{isLoading ? 'Saving...' : 'Save Settings'}</ActionButton>}
     >
       <div className="grid gap-5 p-5">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-nowrap gap-1.5">
           {settingTabs.map((tab) => (
             <button
-              className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${activeGroup === tab.group ? 'border-[#67B529] bg-[#67B529] text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-[#67B529]/30 hover:bg-[#EEF9E8] hover:text-[#67B529]'}`}
+              className={`min-w-0 flex-auto rounded-md border px-1.5 py-1.5 text-center text-[11px] leading-tight font-semibold transition ${activeGroup === tab.group ? 'border-[#67B529] bg-[#67B529] text-white' : 'border-gray-200 bg-white text-slate-600 hover:border-[#67B529]/30 hover:bg-[#EEF9E8] hover:text-[#67B529]'}`}
               key={tab.group}
               onClick={() => {
                 setActiveGroup(tab.group)
@@ -381,8 +432,11 @@ function SettingsView() {
             {paymentMethods.filter((method) => corePaymentKeys.includes(method.key)).map((method) => (
               <section className="rounded-lg border border-slate-200 bg-white p-4" key={method.key}>
                 <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">{method.label}</p>
+                  <div className="min-w-0 flex-1 cursor-pointer select-none" onClick={() => toggleMethod(method.key)}>
+                    <p className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                      <span className={`inline-block text-[10px] text-slate-400 transition-transform ${openMethods[method.key] ? 'rotate-90' : ''}`}>&#9654;</span>
+                      {method.label}
+                    </p>
                     <p className="mt-1 text-xs font-medium text-slate-500">{method.description}</p>
                     <p className="mt-1 text-[11px] font-semibold text-slate-400">{method.key}</p>
                   </div>
@@ -396,10 +450,12 @@ function SettingsView() {
                     Enabled
                   </label>
                 </div>
+                {openMethods[method.key] && (
                 <div className="mt-4 grid gap-3">
                   <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" value={method.label} onChange={(event) => updatePaymentMethod(method.key, 'label', event.target.value)} />
                   <textarea className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" value={method.description} onChange={(event) => updatePaymentMethod(method.key, 'description', event.target.value)} />
                 </div>
+                )}
               </section>
             ))}
             </div>
@@ -420,8 +476,11 @@ function SettingsView() {
               return (
               <section className="rounded-lg border border-slate-200 bg-white p-4" key={method.key}>
                 <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">{method.label}</p>
+                  <div className="min-w-0 flex-1 cursor-pointer select-none" onClick={() => toggleMethod(method.key)}>
+                    <p className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                      <span className={`inline-block text-[10px] text-slate-400 transition-transform ${openMethods[method.key] ? 'rotate-90' : ''}`}>&#9654;</span>
+                      {method.label}
+                    </p>
                     <p className="mt-1 text-xs font-medium text-slate-500">{method.description}</p>
                     <p className="mt-1 text-[11px] font-semibold text-slate-400">{method.key}</p>
                   </div>
@@ -435,6 +494,7 @@ function SettingsView() {
                     Active
                   </label>
                 </div>
+                {openMethods[method.key] && (
                 <div className="mt-4 grid gap-3">
                   <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" value={method.label} onChange={(event) => updatePaymentMethod(method.key, 'label', event.target.value)} />
                   <textarea className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" value={method.description} onChange={(event) => updatePaymentMethod(method.key, 'description', event.target.value)} />
@@ -449,17 +509,28 @@ function SettingsView() {
                       {fields.map(([field, label]) => (
                         <label className="block" key={`${method.key}-${field}`}>
                           <span className="text-xs font-semibold text-slate-500">{label}</span>
-                          <input
-                            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]"
-                            onChange={(event) => updatePaymentMethod(method.key, field, event.target.value)}
-                            type={field.includes('secret') || field.includes('salt') ? 'password' : 'text'}
-                            value={method[field] || ''}
-                          />
+                          {field.includes('secret') || field.includes('salt') ? (
+                            <PasswordInput
+                              autoComplete="off"
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]"
+                              onChange={(event) => updatePaymentMethod(method.key, field, event.target.value)}
+                              value={method[field] || ''}
+                              wrapperClassName="mt-1"
+                            />
+                          ) : (
+                            <input
+                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]"
+                              onChange={(event) => updatePaymentMethod(method.key, field, event.target.value)}
+                              type="text"
+                              value={method[field] || ''}
+                            />
+                          )}
                         </label>
                       ))}
                     </div>
                   )}
                 </div>
+                )}
               </section>
               )
             })}
@@ -467,7 +538,7 @@ function SettingsView() {
           </div>
         ) : activeGroup === 'social_links' ? (
           <div className="grid gap-5">
-            <section className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <section className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-semibold text-slate-800">Footer social icons</p>
@@ -476,33 +547,52 @@ function SettingsView() {
                 <ActionButton onClick={addSocialLink}>Add social link</ActionButton>
               </div>
             </section>
-            <div className="grid gap-3 md:grid-cols-2">
-              {socialLinks.map((link) => (
-                <section className="rounded-lg border border-slate-200 bg-white p-4" key={link.key}>
-                  <div className="grid gap-3">
-                    <label className="block">
-                      <span className="text-xs font-semibold text-slate-500">Platform name</span>
-                      <input
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]"
-                        onChange={(event) => updateSocialLink(link.key, 'label', event.target.value)}
-                        type="text"
-                        value={link.label}
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-xs font-semibold text-slate-500">Profile URL</span>
-                      <input
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]"
-                        onChange={(event) => updateSocialLink(link.key, 'url', event.target.value)}
-                        placeholder="https://..."
-                        type="url"
-                        value={link.url}
-                      />
-                    </label>
-                    <p className="text-[11px] font-semibold text-slate-400">{link.key}</p>
-                  </div>
-                </section>
-              ))}
+            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table className="w-full min-w-[480px] border-collapse text-left">
+                <thead className="bg-slate-50">
+                  <tr className="text-xs font-semibold text-slate-500">
+                    <th className="px-3 py-1.5">#</th>
+                    <th className="px-3 py-1.5">Platform name</th>
+                    <th className="px-3 py-1.5">Profile URL</th>
+                    <th className="px-3 py-1.5">Icon</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {socialLinks.map((link, index) => (
+                    <tr className="border-t border-slate-200" key={link.key}>
+                      <td className="px-3 py-1 text-xs font-semibold text-slate-400">{index + 1}</td>
+                      <td className="px-3 py-1">
+                        <input
+                          className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium outline-none focus:border-[#67B529]"
+                          onChange={(event) => updateSocialLink(link.key, 'label', event.target.value)}
+                          type="text"
+                          value={link.label}
+                        />
+                      </td>
+                      <td className="px-3 py-1">
+                        <input
+                          className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium outline-none focus:border-[#67B529]"
+                          onChange={(event) => updateSocialLink(link.key, 'url', event.target.value)}
+                          placeholder="https://..."
+                          type="url"
+                          value={link.url}
+                        />
+                      </td>
+                      <td className="px-3 py-1">
+                        <select
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium outline-none focus:border-[#67B529]"
+                          onChange={(event) => updateSocialLink(link.key, 'icon', event.target.value)}
+                          value={link.icon || ''}
+                        >
+                          {socialIconOptions.map(([value, text]) => (
+                            <option key={value} value={value}>{text}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         ) : activeGroup === 'sidebar_nav' ? (
@@ -566,6 +656,15 @@ function SettingsView() {
                 <span className="text-sm font-semibold text-slate-700">{label}</span>
                 {type === 'textarea' ? (
                   <textarea className="mt-2 min-h-28 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" value={form[activeGroup]?.[key] || ''} onChange={(event) => updateForm(activeGroup, key, event.target.value)} />
+                ) : type === 'select' ? (
+                  <select
+                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]"
+                    onChange={(event) => updateForm(activeGroup, key, event.target.value)}
+                    value={form[activeGroup]?.[key] || 'flat'}
+                  >
+                    <option value="flat">Flat amount (Rs.)</option>
+                    <option value="percentage">Percentage of item total (%)</option>
+                  </select>
                 ) : type === 'checkbox' ? (
                   <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold text-slate-600">
                     <input
@@ -616,7 +715,7 @@ function SettingsView() {
                     )}
                   </div>
                 ) : (
-                  <input className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" type={type} value={form[activeGroup]?.[key] || ''} onChange={(event) => updateForm(activeGroup, key, event.target.value)} />
+                  <input className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium outline-none focus:border-[#67B529]" min={type === 'number' ? '0' : undefined} step={type === 'number' ? 'any' : undefined} type={type} value={form[activeGroup]?.[key] || ''} onChange={(event) => updateForm(activeGroup, key, event.target.value)} />
                 )}
               </div>
             ))}

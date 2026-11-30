@@ -6,10 +6,11 @@ import { notify } from '../../utils/feedback'
 const isEmailValue = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
 const isPhoneValue = (value) => String(value || '').replace(/\D+/g, '').length >= 10
 
-function LoginForm({ compact = false, onLogin, onOpenBecomeProvider }) {
+// initialLogin / initialName prefill the mobile number and new-account name (e.g. details given to the chatbot).
+function LoginForm({ compact = false, initialLogin = '', initialName = '', onLogin, onOpenBecomeProvider }) {
   const [step, setStep] = useState('identifier')
-  const [form, setForm] = useState({ login: '', otp: '' })
-  const [onboarding, setOnboarding] = useState({ name: '', email: '', phone: '' })
+  const [form, setForm] = useState({ login: initialLogin, otp: '' })
+  const [onboarding, setOnboarding] = useState({ name: initialName, email: '', phone: '' })
   const [channel, setChannel] = useState('phone')
   const [identifier, setIdentifier] = useState('')
   const [verificationToken, setVerificationToken] = useState('')

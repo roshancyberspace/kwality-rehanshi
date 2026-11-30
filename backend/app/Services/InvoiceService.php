@@ -19,7 +19,7 @@ class InvoiceService
         if (!$force) {
             $existing = Invoice::where('booking_id', $booking->id)->first();
             if ($existing) {
-                return $existing;
+                return $this->withLiveInvoiceImages($existing);
             }
         }
 
@@ -44,6 +44,30 @@ class InvoiceService
                 ],
             ]
         );
+
+        return $invoice;
+    }
+
+    /**
+     * Stored invoices keep a snapshot of the settings, but the logo, signature and QR are letterhead:
+     * always show the ones currently uploaded under Invoice Settings. Nothing is written back.
+     */
+    private function withLiveInvoiceImages(Invoice $invoice): Invoice
+    {
+        $data = $invoice->data ?? [];
+        $live = Setting::query()
+            ->where('group', 'invoice')
+            ->whereIn('key', ['logo_image', 'signature_image', 'qr_image'])
+            ->get();
+
+        foreach ($live as $item) {
+            $data['appSettings']['invoice'][$item->key] = array_merge(
+                $data['appSettings']['invoice'][$item->key] ?? [],
+                ['type' => $item->type, 'value' => $item->value]
+            );
+        }
+
+        $invoice->setAttribute('data', $data);
 
         return $invoice;
     }

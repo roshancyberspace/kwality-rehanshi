@@ -19,7 +19,8 @@ const emptyForm = {
   image: null,
 }
 
-export default function RaiseTicketForm({ onDone, user, variant = 'page' }) {
+export default function RaiseTicketForm({ onDone, supportPhone = '', user, variant = 'page' }) {
+  const supportCallNumber = String(supportPhone || '').replace(/[^\d+]/g, '')
   const [form, setForm] = useState(emptyForm)
   const [previewUrl, setPreviewUrl] = useState('')
   const [errors, setErrors] = useState({})
@@ -118,6 +119,14 @@ export default function RaiseTicketForm({ onDone, user, variant = 'page' }) {
           <p className="mt-2 text-xs font-semibold text-[#003F86]/80">
             Submitting as {user?.name || 'Customer'} · {user?.phone || ''} · {user?.email || 'No email on file'}
           </p>
+          {supportCallNumber ? (
+            <a className="mt-3 inline-flex items-center gap-2 rounded-xl border border-[#67B529]/40 bg-[#EEF9E8] px-4 py-2 text-sm font-bold text-[#2F6412] hover:bg-[#E3F5DC]" href={`tel:${supportCallNumber}`}>
+              <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+              </svg>
+              Call support: {supportPhone}
+            </a>
+          ) : null}
         </div>
       ) : null}
 
@@ -166,13 +175,13 @@ export default function RaiseTicketForm({ onDone, user, variant = 'page' }) {
           <span className="text-sm font-bold text-[#003F86]">Image (optional)</span>
           <input
             accept="image/*"
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#EEF9E8] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#67B529]"
+            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#EEF9E8] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#3B7712]"
             disabled={isSubmitting}
             onChange={handleImageChange}
             type="file"
           />
           {previewUrl ? (
-            <img alt="Attachment preview" className="mt-2 h-24 w-auto rounded-lg border border-slate-200 object-cover" src={previewUrl} />
+            <img loading="lazy" decoding="async" alt="Attachment preview" className="mt-2 h-24 w-auto rounded-lg border border-slate-200 object-cover" src={previewUrl} />
           ) : null}
           {errors.image ? <span className="mt-1 block text-xs font-semibold text-rose-600">{errors.image}</span> : null}
         </label>

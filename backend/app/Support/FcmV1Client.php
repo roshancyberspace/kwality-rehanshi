@@ -101,7 +101,10 @@ class FcmV1Client
             $cleanData['image'] = (string) $imageUrl;
         }
 
-        $isOrderAlert = ($data['alert_type'] ?? null) === 'order';
+        $isOrderAlert = ($data['alert_type'] ?? null) === 'order' || ($data['sound'] ?? null) === 'order_alert';
+        // The loud "order alert" channel only exists if the mobile app created it. Android silently drops a notification
+        // addressed to a channel the app does not have, so it is used only when FCM_ORDER_ALERT_CHANNEL is set.
+        $orderAlertChannel = $isOrderAlert ? (string) config('services.fcm.order_alert_channel') : '';
 
         $payload = [
             'message' => [
@@ -115,9 +118,9 @@ class FcmV1Client
                 'android' => [
                     'priority' => 'high',
                     'notification' => array_filter([
-                        'sound' => $isOrderAlert ? 'order_alert' : 'default',
-                        // Order alerts use a dedicated high-importance channel (louder, vibrates); everything else keeps the app default.
-                        'channel_id' => $isOrderAlert ? 'order_alerts' : null,
+                        'sound' => $orderAlertChannel !== '' ? 'order_alert' : 'default',
+                        // Order alerts use a dedicated high-importance channel (louder, vibrates) when the app has one.
+                        'channel_id' => $orderAlertChannel !== '' ? $orderAlertChannel : null,
                         'notification_priority' => $isOrderAlert ? 'PRIORITY_MAX' : null,
                         'default_vibrate_timings' => $isOrderAlert ? true : null,
                         'image' => $imageUrl,

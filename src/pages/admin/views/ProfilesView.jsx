@@ -138,9 +138,9 @@ function Textarea({ ...props }) {
 
 function SummaryTile({ label, value }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-      <p className="text-[11px] font-black text-slate-400">{label}</p>
-      <p className="mt-1 break-words text-sm font-black text-slate-900">{formatValue(value)}</p>
+    <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <p className="text-xs font-medium text-slate-400">{label}</p>
+      <p className="mt-0.5 break-words text-sm font-semibold text-slate-700">{formatValue(value)}</p>
     </div>
   )
 }
@@ -535,7 +535,7 @@ function ProfilesView({
 
   return (
     <form className="grid w-full gap-4" onSubmit={submitProfile}>
-      <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(520px,0.9fr)] lg:items-center">
           <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
             <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200">
@@ -562,14 +562,16 @@ function ProfilesView({
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="break-words text-2xl font-black text-slate-900">{formatValue(form.name, 'Admin User')}</h2>
+                <h2 className="break-words text-xl font-semibold text-slate-800">{formatValue(form.name, 'Admin User')}</h2>
                 <StatusBadge>{form.status}</StatusBadge>
               </div>
-              <p className="mt-2 break-words text-sm font-bold text-slate-500">{formatValue(form.email)}</p>
-              <p className="mt-2 text-sm font-semibold text-slate-500">Last login: {formatDateTime(lastLogin)}</p>
-              <span className="mt-3 inline-flex h-7 items-center rounded-full bg-[#EEF9E8] px-3 text-xs font-black text-[#67B529] ring-1 ring-[#67B529]/20">
-                {formatValue(form.roleName || selectedRole?.name, 'No role')}
-              </span>
+              <p className="mt-1 break-words text-sm font-medium text-slate-500">{formatValue(form.email)}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="inline-flex h-6 items-center rounded-full bg-[#EEF9E8] px-2.5 text-xs font-medium text-[#3F7F12] ring-1 ring-[#67B529]/20">
+                  {formatValue(form.roleName || selectedRole?.name, 'No role')}
+                </span>
+                <span className="text-xs font-medium text-slate-400">Last login: {formatDateTime(lastLogin)}</span>
+              </div>
             </div>
           </div>
 

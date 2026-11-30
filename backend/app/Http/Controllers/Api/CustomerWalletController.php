@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\CustomerProfile;
 use App\Models\CustomerWallet;
+use App\Support\WalletManager;
 use Illuminate\Http\Request;
 
 class CustomerWalletController extends CrudController
@@ -30,7 +31,13 @@ class CustomerWalletController extends CrudController
                 $request->merge(['customer_name' => $customer->name]);
             }
         }
-        return parent::store($request);
+        $response = parent::store($request);
+        $wallet = CustomerWallet::find($response->getData()->id ?? null);
+        if ($wallet) {
+            app(WalletManager::class)->recordCustomerBalanceAdjustment($wallet, 0);
+        }
+
+        return $response;
     }
 
     public function update(Request $request, int|string $id)
@@ -41,6 +48,18 @@ class CustomerWalletController extends CrudController
                 $request->merge(['customer_name' => $customer->name]);
             }
         }
-        return parent::update($request, $id);
+        $current = CustomerWallet::query()->find($id);
+        if ($current?->customer_profile_id) {
+            app(WalletManager::class)->reconcileCustomerOpeningBalance($current->customer_profile_id);
+        }
+        $previousBalance = (float) ($current?->balance ?? 0);
+        $response = parent::update($request, $id);
+        $wallet = CustomerWallet::find($id);
+        if ($wallet && $request->has('balance')) {
+            app(WalletManager::class)->recordCustomerBalanceAdjustment($wallet, $previousBalance);
+            $response->setData($wallet->fresh());
+        }
+
+        return $response;
     }
 }

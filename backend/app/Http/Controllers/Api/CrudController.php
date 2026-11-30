@@ -22,8 +22,28 @@ abstract class CrudController extends Controller
     /** Optional override, e.g. paid_at. Defaults to created_at when timestamps are enabled. */
     protected ?string $dateFilterColumn = null;
 
+    /** Next serial "Display order" (highest existing + 1) for models that have a sort_order column. */
+    protected function nextSortOrder(): int
+    {
+        return $this->hasColumn('sort_order') ? ((int) $this->model::query()->max('sort_order')) + 1 : 1;
+    }
+
+    /** Fills a blank sort_order with the next serial number. */
+    protected function fillSortOrder(array $data): array
+    {
+        if ($this->hasColumn('sort_order') && (! array_key_exists('sort_order', $data) || $data['sort_order'] === null || $data['sort_order'] === '')) {
+            $data['sort_order'] = $this->nextSortOrder();
+        }
+
+        return $data;
+    }
+
     public function index(Request $request)
     {
+        if ($request->boolean('next_sort_order')) {
+            return response()->json(['next' => $this->nextSortOrder()]);
+        }
+
         $cacheKey = $this->model . '_index_' . md5(json_encode($request->all()));
         
         $callback = function () use ($request) {
@@ -180,7 +200,7 @@ abstract class CrudController extends Controller
 
     public function store(Request $request)
     {
-        $data = $this->validatedData($request);
+        $data = $this->fillSortOrder($this->validatedData($request));
         $item = $this->model::create($data);
 
         $this->clearModelCache();
@@ -218,7 +238,7 @@ abstract class CrudController extends Controller
     {
         try {
             \Illuminate\Support\Facades\Cache::forget('frontend_content_v1');
-            \Illuminate\Support\Facades\Cache::forget('frontend_content_json_v1');
+            \Illuminate\Support\Facades\Cache::forget('frontend_content_json_v2');
             if ($this->cacheable) {
                 \Illuminate\Support\Facades\Cache::flush();
             }
@@ -249,6 +269,8 @@ abstract class CrudController extends Controller
             'sub_service_id',
             'category_id',
             'category_key',
+            // Rate List headings: needed so headings typed once as "Custom" show up as choices afterwards.
+            'heading',
             'partner_id',
             'professional_name',
             'customer_phone',

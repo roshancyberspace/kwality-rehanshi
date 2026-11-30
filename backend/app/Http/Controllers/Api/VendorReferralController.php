@@ -63,6 +63,24 @@ class VendorReferralController extends CrudController
         return response()->json(app(VendorReferralManager::class)->adjust($vendorReferral, (float) $data['amount'], $data['note'] ?? null));
     }
 
+    /** Vendor (web panel or mobile app): withdraw credited referral earnings. */
+    public function redeem(Request $request)
+    {
+        $data = $request->validate([
+            'amount' => ['nullable', 'numeric', 'min:1', 'max:100000'],
+            'source' => ['nullable', 'in:web,app'],
+        ]);
+
+        $manager = app(VendorReferralManager::class);
+        $payout = $manager->redeem($request->user(), isset($data['amount']) ? (float) $data['amount'] : null, $data['source'] ?? 'app');
+
+        return response()->json([
+            'message' => 'Redeem request sent. The amount will be paid to your active bank account after admin approval.',
+            'payout' => $payout,
+            'redeem' => $manager->redeemState($request->user()->fresh()),
+        ], 201);
+    }
+
     /** Vendor panel: own referral code, stats and history. */
     public function mine(Request $request)
     {

@@ -38,6 +38,8 @@ export default defineConfig(({ mode }) => {
   return {
     base: publicBasePath,
     plugins: [react(), tailwindcss()],
+    // The manifest lets scripts/seo-prerender.mjs preload each route's page chunk (it deletes the file afterwards).
+    build: { manifest: true },
     server: {
       host: '0.0.0.0',
       port: frontendUrl.port ? Number(frontendUrl.port) : 5173,

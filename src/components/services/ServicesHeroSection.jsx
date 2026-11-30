@@ -15,7 +15,7 @@ function ServicesHeroSection({ stats = [] }) {
             </div>
             <h1 className="mb-3 text-2xl leading-tight font-extrabold tracking-tight text-[#003F86] sm:text-3xl lg:text-4xl">
               Trusted care for <br />
-              <span className="text-[#67B529]">your home,</span> every time!
+              <span className="text-[#3B7712]">your home,</span> every time!
             </h1>
             <p className="mb-6 max-w-sm text-xs leading-relaxed text-slate-600 sm:text-sm">
               Book verified professionals for all your home and personal needs in Lucknow.

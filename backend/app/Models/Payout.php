@@ -10,7 +10,16 @@ class Payout extends Model
 
     protected $casts = ['metadata' => 'array'];
 
-    protected $appends = ['booking_no', 'paypal_status', 'paypal_transaction_id', 'paypal_error'];
+    protected $appends = ['payout_type', 'booking_no', 'paypal_status', 'paypal_transaction_id', 'paypal_error'];
+
+    public function getPayoutTypeAttribute(): string
+    {
+        return match (data_get($this->metadata, 'kind')) {
+            'referral_redeem' => 'Referral redeem',
+            'paypal_vendor_payment' => 'PayPal job payment',
+            default => 'Withdrawal',
+        };
+    }
 
     public function getBookingNoAttribute(): ?string
     {

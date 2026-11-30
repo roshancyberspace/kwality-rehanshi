@@ -21,18 +21,18 @@ return new class extends Migration
 
         $now = now();
         $brandLogos = [
-            'LG' => 'https://logo.clearbit.com/lg.com',
-            'VOLTAS' => 'https://logo.clearbit.com/voltas.com',
-            'Haier' => 'https://logo.clearbit.com/haier.com',
-            'HITACHI' => 'https://logo.clearbit.com/hitachi.com',
-            'Panasonic' => 'https://logo.clearbit.com/panasonic.com',
-            'Mitsubishi Electric' => 'https://logo.clearbit.com/mitsubishielectric.com',
-            'Blue Star' => 'https://logo.clearbit.com/bluestarindia.com',
-            'Daikin' => 'https://logo.clearbit.com/daikin.com',
-            'SAMSUNG' => 'https://logo.clearbit.com/samsung.com',
-            'Godrej' => 'https://logo.clearbit.com/godrej.com',
-            'TOSHIBA' => 'https://logo.clearbit.com/toshiba.com',
-            'Whirlpool' => 'https://logo.clearbit.com/whirlpool.com',
+            'LG' => null,
+            'VOLTAS' => null,
+            'Haier' => null,
+            'HITACHI' => null,
+            'Panasonic' => null,
+            'Mitsubishi Electric' => null,
+            'Blue Star' => null,
+            'Daikin' => null,
+            'SAMSUNG' => null,
+            'Godrej' => null,
+            'TOSHIBA' => null,
+            'Whirlpool' => null,
         ];
 
         foreach (array_keys($brandLogos) as $index => $brandName) {

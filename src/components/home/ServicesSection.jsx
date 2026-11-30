@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { thumbImg } from '../../utils/thumbnails'
 
 function ServicesSection({
   content,
@@ -81,7 +82,7 @@ function ServicesSection({
         {/* Header */}
         <div className="flex items-center sm:items-end justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF9E8] px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-xs font-bold text-[#4E9B1F] border border-[#67B529]/25 mb-1 sm:mb-2.5">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF9E8] px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-xs font-bold text-[#3B7712] border border-[#67B529]/25 mb-1 sm:mb-2.5">
               <span className="h-1.5 w-1.5 rounded-full bg-[#4E9B1F] animate-pulse" />
               <span>NEW ARRIVALS</span>
             </div>
@@ -174,8 +175,8 @@ function ServicesSection({
                   >
                     {/* Pure Image Container */}
                     <div className="relative aspect-[4/3] w-full rounded-xl sm:rounded-2xl overflow-hidden bg-slate-100 shadow-sm">
-                      <img
-                        src={packageImage}
+                      <img decoding="async"
+                        src={packageImage} {...thumbImg(packageImage, 240)}
                         alt={pkg.name}
                         loading="lazy"
                         className="h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-105"

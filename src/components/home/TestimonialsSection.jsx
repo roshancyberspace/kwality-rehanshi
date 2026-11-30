@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildBackendUrl } from '../../config/urls'
+import { thumbImg } from '../../utils/thumbnails'
 
 const resolveMediaUrl = (value) => {
   if (!value) return ''
@@ -87,7 +88,7 @@ function TestimonialCard({ item, onPlay }) {
     <article className="flex h-full min-w-0 flex-col overflow-hidden rounded-md border border-slate-100 bg-white shadow-sm">
       <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
         {item.image ? (
-          <img alt={item.name} className="h-full w-full object-cover" loading="lazy" src={item.image} />
+          <img decoding="async" alt={item.name} className="h-full w-full object-cover" loading="lazy" src={item.image} {...thumbImg(item.image, 240)} />
         ) : (
           <div className="grid h-full place-items-center bg-[#003F86] text-2xl font-black text-white/80 sm:text-4xl">
             {(item.name || 'C').slice(0, 1)}
@@ -108,7 +109,7 @@ function TestimonialCard({ item, onPlay }) {
           </button>
         ) : null}
         {hasVideo ? (
-          <span className="absolute left-1.5 top-1.5 rounded bg-[#67B529] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white sm:left-2.5 sm:top-2.5 sm:px-2 sm:text-[10px]">
+          <span className="absolute left-1.5 top-1.5 rounded bg-[#3F7D17] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white sm:left-2.5 sm:top-2.5 sm:px-2 sm:text-[10px]">
             Video
           </span>
         ) : null}
@@ -165,7 +166,7 @@ function TestimonialsSection({ items: apiItems = [] }) {
   return (
     <section className="overflow-x-hidden bg-[#F6FBFF] py-8 sm:py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#67B529]">Testimonials</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-[#3B7712]">Testimonials</p>
         <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-[#003F86] sm:text-3xl">
           What our customers say
         </h2>

@@ -18,7 +18,7 @@ const toneStyles = {
     icon: 'success',
     ring: 'border-[#67B529]/35',
     title: 'Success',
-    tone: 'bg-[#67B529] text-white',
+    tone: 'bg-[#3F7D17] text-white',
   },
   warning: {
     icon: 'warning',

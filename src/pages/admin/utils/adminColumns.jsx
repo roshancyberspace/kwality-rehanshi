@@ -4,6 +4,7 @@ import { downloadInvoiceFile } from '../../../components/profile/OrderHistorySec
 import { buildBackendUrl } from '../../../config/urls'
 import { resolvePartnerProfilePicturePath } from '../../../utils/partnerProfile'
 import { formatDate, formatDateTime, formatValue } from './formatters'
+import { withBuilderSummary } from '../../../utils/packageBuilder'
 
 const activeBookingStatuses = [
   'Pending',
@@ -47,6 +48,16 @@ const formatWorkPhotos = (row) => {
   const afterVideos = Array.isArray(work.after_videos) ? work.after_videos.length : 0
   return `Before ${before}P/${beforeVideos}V / After ${after}P/${afterVideos}V`
 }
+const OVERDUE_AFTER_MS = 4 * 60 * 60 * 1000
+const CLOSED_BOOKING_STATUS = /complete|cancel|reject|refund|fail|expired/i
+
+// A booking is overdue once its slot is more than 4 hours past and it is still not closed.
+const isBookingOverdue = (row) => {
+  if (!row?.scheduled_at || CLOSED_BOOKING_STATUS.test(String(row.status || ''))) return false
+  const slot = new Date(row.scheduled_at).getTime()
+  return Number.isFinite(slot) && Date.now() - slot > OVERDUE_AFTER_MS
+}
+
 const formatBookingSchedule = (value) => {
   if (!value) return ''
   const date = new Date(value)
@@ -82,13 +93,13 @@ const recordToInvoiceOrder = (row) => ({
   amount: row.amount || row.gross || 0,
   bookingNo: row.booking_no || row.metadata?.booking_no || row.job_no,
   id: row.booking_no || row.metadata?.booking_no || row.job_no || row.id,
-  items: (row.metadata?.items || []).map((item) => item.name || item.service_name || item),
+  items: (row.metadata?.items || []).map((item) => (typeof item === 'object' ? withBuilderSummary(item.name || item.service_name, item) : item)),
   metadata: row.metadata || {},
   payment: row.payment_method || row.payment_status || row.metadata?.payment || row.status,
   service: row.service_name || row.service,
 })
 
-const itemWithImageEndpoints = ['/categories', '/services', '/sub-services', '/service-packages', '/brands', '/rate-items']
+const itemWithImageEndpoints = ['/categories', '/services', '/sub-services', '/service-packages', '/brands']
 
 function TableThumbnail({ isPerson, name, src }) {
   const [hasError, setHasError] = useState(false)
@@ -126,12 +137,62 @@ function TableThumbnail({ isPerson, name, src }) {
   )
 }
 
+const formatRupees = (value) => `Rs. ${Math.abs(Number(value) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: 0 })}`
+
+// Wallet Transactions table: short id, whose wallet, coloured credit / debit.
+const walletTransactionCells = {
+  transaction_no: (row) => {
+    const full = String(row.transaction_no || '')
+    const short = full.length > 12 ? `WTX-${full.split('-').pop()}` : full
+    return <span className="whitespace-nowrap font-mono text-xs font-semibold text-slate-700" title={full}>{short || '-'}</span>
+  },
+  wallet_type: (row) => {
+    const isVendor = row.wallet_type === 'Vendor'
+    return (
+      <div className="grid gap-0.5 leading-tight">
+        <span className="whitespace-nowrap text-sm font-bold text-slate-800">
+          {row.holder_name || (isVendor ? `Vendor #${row.partner_id || '-'}` : `Customer #${row.customer_profile_id || '-'}`)}
+        </span>
+        <span className={`w-fit rounded px-1.5 text-[10px] font-bold uppercase tracking-wide ${isVendor ? 'bg-sky-50 text-sky-700' : 'bg-violet-50 text-violet-700'}`}>
+          {isVendor ? 'Vendor' : 'Customer'}
+        </span>
+      </div>
+    )
+  },
+  direction: (row) => {
+    const isCredit = row.direction === 'Credit'
+    return (
+      <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ring-1 ring-inset ${isCredit ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>
+        <span aria-hidden="true">{isCredit ? '↑' : '↓'}</span>
+        {isCredit ? 'Credit' : 'Debit'}
+      </span>
+    )
+  },
+  amount: (row) => {
+    const isCredit = row.direction === 'Credit'
+    return (
+      <span className={`whitespace-nowrap font-bold ${isCredit ? 'text-emerald-700' : 'text-rose-700'}`}>
+        {isCredit ? '+ ' : '− '}{formatRupees(row.amount)}
+      </span>
+    )
+  },
+  balance_after: (row) => (
+    <span className={`whitespace-nowrap font-semibold ${Number(row.balance_after) < 0 ? 'text-rose-700' : 'text-slate-700'}`}>
+      {Number(row.balance_after) < 0 ? '− ' : ''}{formatRupees(row.balance_after)}
+    </span>
+  ),
+  booking_no: (row) => <span className="whitespace-nowrap text-sm text-slate-700">{row.booking_no || '—'}</span>,
+  type: (row) => <span className="whitespace-nowrap text-sm text-slate-700">{row.type || '-'}</span>,
+}
+
 export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChangeUserPasswords, onApproveKyc, onBookingCancel, onBookingDetails, onChangeUserPassword, onCustomerDetails, onDelete, onEdit, onPartnerAvailabilityChange, onPartnerStatusChange, onPayoutPaypal, onReferralAction, onRejectKyc, onView, onViewMetadata, onViewNotificationReport, onViewPermissions }) => [
   ...config.columns.map(([key, label, className]) => ({
     key,
     label,
     className,
-    render: (row) => key.includes('status') || key === 'availability' || key === 'kyc_status' || key === 'settlement'
+    render: (row) => config.endpoint === '/wallet-transactions' && walletTransactionCells[key]
+      ? walletTransactionCells[key](row)
+      : key.includes('status') || key === 'availability' || key === 'kyc_status' || key === 'settlement'
       ? <StatusBadge>{formatValue(row[key])}</StatusBadge>
       : config.endpoint === '/payments' && key === 'paid_at'
         ? <span className="whitespace-nowrap">{formatDateTime(row.paid_at || row.created_at)}</span>
@@ -142,13 +203,16 @@ export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChan
             {config.endpoint === '/bookings' && row.scheduled_at && (
               <span className="whitespace-nowrap text-[11px] font-bold text-slate-500">{formatBookingSchedule(row.scheduled_at)}</span>
             )}
+            {config.endpoint === '/bookings' && isBookingOverdue(row) && (
+              <span className="mt-0.5 w-fit rounded-full bg-red-100 px-1.5 py-px text-[10px] font-black uppercase leading-4 text-red-700 ring-1 ring-red-200 no-underline">Overdue</span>
+            )}
           </button>
         )
       : config.endpoint === '/bookings' && key === 'payment_amount'
         ? (
-          <div className="grid gap-0.5 leading-tight">
+          <div className="grid justify-items-start gap-1 leading-tight">
             <StatusBadge>{formatValue(row.payment_status)}</StatusBadge>
-            <span className="text-xs font-black text-slate-800">Rs. {formatValue(row.amount)}</span>
+            <span className="whitespace-nowrap text-sm font-bold text-slate-800">Rs. {Number(row.amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
             {Number(row.tip_amount || row.metadata?.tip_amount || 0) > 0 ? (
               <span className="w-fit rounded bg-[#F3EAFF] px-1.5 py-0.5 text-[10px] font-bold text-[#6338E0]">
                 Tip: Rs. {formatValue(row.tip_amount || row.metadata?.tip_amount)}
@@ -184,9 +248,30 @@ export const makeColumns = (config, { actionLoadingId, appSettings = {}, canChan
             <span className="font-bold text-slate-800">{formatValue(row[key]) || 'Untitled'}</span>
           </div>
         )
+      : config.endpoint === '/rate-items' && key === 'name'
+        ? (
+          <div className="grid gap-0.5 leading-tight">
+            <span className="font-bold text-slate-800">{formatValue(row.name) || 'Untitled'}</span>
+            {row.heading && <span className="text-[11px] font-semibold text-slate-500">{formatValue(row.heading)}</span>}
+          </div>
+        )
       : config.endpoint === '/rate-items' && key === 'service_name'
         ? (
-          <span className="text-sm font-semibold text-slate-600">{row.service?.name || 'Unknown'}</span>
+          <div className="grid gap-0.5 leading-tight">
+            <span className="text-sm font-semibold text-slate-700">{row.service?.name || row.service_name || 'Unknown'}</span>
+            {(row.sub_service_name || row.sub_service?.name || row.subService?.name) && (
+              <span className="text-[11px] font-semibold text-slate-500">{row.sub_service_name || row.sub_service?.name || row.subService?.name}</span>
+            )}
+          </div>
+        )
+      : config.endpoint === '/rate-items' && key === 'price'
+        ? (
+          <div className="grid gap-0.5 leading-tight">
+            <span className="text-sm font-normal text-slate-700">Rs. {formatValue(row.price) || '0'}</span>
+            {Number(row.labour_charge || 0) > 0 && (
+              <span className="text-[11px] font-semibold text-slate-500">Labour: Rs. {formatValue(row.labour_charge)}</span>
+            )}
+          </div>
         )
       : config.endpoint === '/customers' && key === 'name'
         ? (

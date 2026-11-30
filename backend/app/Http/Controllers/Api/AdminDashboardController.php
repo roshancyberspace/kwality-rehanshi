@@ -11,9 +11,11 @@ use App\Models\Payment;
 use App\Models\Payout;
 use App\Models\Service;
 use App\Models\ServicePackage;
+use App\Models\SupportTicket;
 use App\Models\VendorWallet;
 use App\Models\WalletTransaction;
 use App\Support\BookingAutoAssignmentManager;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -25,7 +27,27 @@ class AdminDashboardController extends Controller
 
         $recentLimit = max(1, min(20, (int) $request->integer('recent_limit', 8)));
 
+        $range = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+        $from = ! empty($range['from']) ? Carbon::parse($range['from'])->toDateString() : null;
+        $to = ! empty($range['to']) ? Carbon::parse($range['to'])->toDateString() : $from;
+
+        // Optional date range: bookings by service date (falls back to created date), money records by created date.
+        $bookingScope = function ($query) use ($from, $to) {
+            if ($from) {
+                $query->whereRaw('DATE(COALESCE(scheduled_at, created_at)) BETWEEN ? AND ?', [$from, $to]);
+            }
+        };
+        $createdScope = function ($query) use ($from, $to) {
+            if ($from) {
+                $query->whereRaw('DATE(created_at) BETWEEN ? AND ?', [$from, $to]);
+            }
+        };
+
         $bookingAggregates = Booking::query()
+            ->tap($bookingScope)
             ->selectRaw('COUNT(*) as total_bookings')
             ->selectRaw("SUM(CASE WHEN status IN ('Pending', 'Pending Approval') THEN 1 ELSE 0 END) as pending_bookings")
             ->selectRaw("SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed_bookings")
@@ -34,18 +56,22 @@ class AdminDashboardController extends Controller
             ->first();
 
         $paymentRevenue = (float) Payment::query()
+            ->tap($createdScope)
             ->whereRaw('LOWER(status) in (?, ?, ?, ?, ?)', ['paid', 'cash', 'success', 'successful', 'completed'])
             ->sum('amount');
 
         $pendingPaymentAmount = (float) Payment::query()
+            ->tap($createdScope)
             ->whereRaw('LOWER(status) in (?, ?, ?)', ['pending', 'unpaid', 'due'])
             ->sum('amount');
 
         $paidPaymentAmount = (float) Payment::query()
+            ->tap($createdScope)
             ->whereRaw('LOWER(status) in (?, ?, ?, ?, ?)', ['paid', 'cash', 'success', 'successful', 'completed'])
             ->sum('amount');
 
         $ledger = BookingLedger::query()
+            ->tap($createdScope)
             ->selectRaw('COALESCE(SUM(gross), 0) as gross')
             ->selectRaw('COALESCE(SUM(commission), 0) as commission')
             ->first();
@@ -56,6 +82,7 @@ class AdminDashboardController extends Controller
             ->first();
 
         $commissionFromWallet = (float) WalletTransaction::query()
+            ->tap($createdScope)
             ->where('type', 'Company Commission')
             ->sum('amount');
 
@@ -68,11 +95,13 @@ class AdminDashboardController extends Controller
         $platformFees = (float) ($ledger->commission ?? 0) ?: $commissionFromWallet;
 
         $statusCounts = Booking::query()
+            ->tap($bookingScope)
             ->select('status', DB::raw('COUNT(*) as total'))
             ->groupBy('status')
             ->pluck('total', 'status');
 
         $recentBookings = Booking::query()
+            ->tap($bookingScope)
             ->latest('id')
             ->limit($recentLimit)
             ->get([
@@ -91,6 +120,83 @@ class AdminDashboardController extends Controller
                 'created_at',
                 'updated_at',
             ]);
+
+        $closedStatuses = ['Completed', 'Cancelled', 'Rejected', 'Refunded', 'Failed', 'Expired'];
+
+        // Last 7 days (including today): bookings created and booked value, excluding cancelled/rejected.
+        $since = now()->subDays(6)->startOfDay();
+        $dailyRows = Booking::query()
+            ->where('created_at', '>=', $since)
+            ->selectRaw('DATE(created_at) as day')
+            ->selectRaw('COUNT(*) as bookings')
+            ->selectRaw("COALESCE(SUM(CASE WHEN status NOT IN ('Cancelled', 'Rejected') THEN amount ELSE 0 END), 0) as revenue")
+            ->groupBy('day')
+            ->get()
+            ->keyBy('day');
+
+        $trend = collect(range(6, 0))->map(function ($daysAgo) use ($dailyRows) {
+            $date = now()->subDays($daysAgo);
+            $row = $dailyRows->get($date->toDateString());
+
+            return [
+                'date' => $date->toDateString(),
+                'label' => $date->format('D'),
+                'bookings' => (int) ($row->bookings ?? 0),
+                'revenue' => (float) ($row->revenue ?? 0),
+            ];
+        })->values();
+
+        $topServices = Booking::query()
+            ->tap($bookingScope)
+            ->whereNotNull('service_name')
+            ->whereNotIn('status', ['Cancelled', 'Rejected'])
+            ->select('service_name')
+            ->selectRaw('COUNT(*) as bookings')
+            ->selectRaw('COALESCE(SUM(amount), 0) as revenue')
+            ->groupBy('service_name')
+            ->orderByDesc('bookings')
+            ->orderByDesc('revenue')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row) => [
+                'name' => $row->service_name,
+                'bookings' => (int) $row->bookings,
+                'revenue' => (float) $row->revenue,
+            ])->values();
+
+        $topPartners = Booking::query()
+            ->tap($bookingScope)
+            ->whereNotNull('professional_name')
+            ->where('professional_name', '!=', '')
+            ->where('status', 'Completed')
+            ->select('professional_name')
+            ->selectRaw('COUNT(*) as jobs')
+            ->selectRaw('COALESCE(SUM(amount), 0) as revenue')
+            ->groupBy('professional_name')
+            ->orderByDesc('jobs')
+            ->orderByDesc('revenue')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row) => [
+                'name' => $row->professional_name,
+                'jobs' => (int) $row->jobs,
+                'revenue' => (float) $row->revenue,
+            ])->values();
+
+        $attention = [
+            'overdue_bookings' => Booking::query()
+                ->whereNotNull('scheduled_at')
+                ->where('scheduled_at', '<', now()->subHours(4))
+                ->whereNotIn('status', $closedStatuses)
+                ->count(),
+            'unassigned_bookings' => Booking::query()
+                ->whereNull('partner_id')
+                ->whereNotIn('status', $closedStatuses)
+                ->count(),
+            'pending_kyc' => Partner::query()->where('kyc_status', 'Pending')->count(),
+            'open_tickets' => SupportTicket::query()->whereNotIn('status', ['Resolved', 'Closed'])->count(),
+            'today_bookings' => Booking::query()->whereDate('scheduled_at', now()->toDateString())->count(),
+        ];
 
         return response()->json([
             'stats' => [
@@ -116,6 +222,11 @@ class AdminDashboardController extends Controller
             ],
             'status_counts' => $statusCounts,
             'recent_bookings' => $recentBookings,
+            'trend' => $trend,
+            'top_services' => $topServices,
+            'top_partners' => $topPartners,
+            'attention' => $attention,
+            'range' => ['from' => $from, 'to' => $to],
         ]);
     }
 

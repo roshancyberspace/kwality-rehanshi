@@ -50,6 +50,8 @@ return [
     |
     */
 
+    // Keep null: customer, vendor and admin logins stay valid until the user logs out.
+    // Do not schedule `sanctum:prune-expired` or any token cleanup on the server.
     'expiration' => null,
 
     /*

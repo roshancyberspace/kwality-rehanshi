@@ -235,7 +235,7 @@ function LocationModal({ currentLocation, onClose, onLocationSelect }) {
 
         <div className="absolute inset-x-0 bottom-0 grid h-[62px] place-items-center rounded-b-xl border-t-8 border-neutral-100 bg-white">
           <p className="text-[13px] font-normal text-blue-700">
-            powered by <span className="font-semibold text-blue-500">G</span><span className="font-semibold text-red-500">o</span><span className="font-semibold text-yellow-500">o</span><span className="font-semibold text-blue-500">g</span><span className="font-semibold text-[#67B529]">l</span><span className="font-semibold text-red-500">e</span>
+            powered by <span className="font-semibold text-blue-500">G</span><span className="font-semibold text-red-500">o</span><span className="font-semibold text-yellow-500">o</span><span className="font-semibold text-blue-500">g</span><span className="font-semibold text-[#3B7712]">l</span><span className="font-semibold text-red-500">e</span>
           </p>
         </div>
       </div>

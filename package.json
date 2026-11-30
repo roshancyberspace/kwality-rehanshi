@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "vite build",
+    "build": "vite build && node scripts/seo-prerender.mjs",
+    "build:staging": "vite build --mode staging --outDir dist-staging && node scripts/seo-prerender.mjs --mode staging --outDir dist-staging",
     "lint": "eslint .",
     "preview": "vite preview"
   },
@@ -14,6 +15,7 @@
     "axios": "^1.19.0",
     "html-to-image": "^1.11.13",
     "jspdf": "^4.2.1",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "sweetalert2": "^11.26.24",

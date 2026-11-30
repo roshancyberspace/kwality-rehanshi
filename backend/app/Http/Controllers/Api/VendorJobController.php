@@ -10,18 +10,85 @@ use App\Support\BookingAutoAssignmentManager;
 use App\Support\BookingCustomerMailer;
 use App\Support\BookingExtraItemsManager;
 use App\Support\BookingMetadataEnricher;
+use App\Support\PushNotificationService;
 use App\Support\WalletManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class VendorJobController extends CrudController
 {
     protected string $model = VendorJob::class;
     protected string $searchColumn = 'job_no';
     protected array $rules = ['job_no'=>['nullable','string','max:100'],'partner_id'=>['nullable','exists:partners,id'],'customer_name'=>['required','string','max:255'],'service_name'=>['required','string','max:255'],'address'=>['nullable','string'],'slot'=>['nullable','string','max:100'],'amount'=>['nullable','numeric'],'status'=>['nullable','string','max:100'],'next_action'=>['nullable','string','max:100'],'metadata'=>['nullable','array']];
+
+    /**
+     * Push the "new job assigned" notification to the vendor's mobile app.
+     * Used for assignments that do not go through BookingAutoAssignmentManager::assignPartner (which already pushes).
+     * A push failure must never break the request that triggered it.
+     */
+    private function pushJobAssigned(VendorJob $job): void
+    {
+        if (! $job->partner_id) {
+            return;
+        }
+
+        try {
+            $partner = Partner::find($job->partner_id);
+            if (! $partner) {
+                return;
+            }
+
+            $push = app(PushNotificationService::class);
+            $booking = $job->job_no ? Booking::where('booking_no', $job->job_no)->first() : null;
+
+            $notification = $booking
+                ? $push->sendBookingAssigned($partner, $booking, $job)
+                : $push->notifyPartner(
+                    $partner,
+                    'New Job Assigned',
+                    "New job: {$job->service_name}".($job->slot ? " scheduled for {$job->slot}" : '').'. Tap to review details & accept.',
+                    [
+                        'screen' => 'VendorJobDetail',
+                        'action_type' => 'job_assigned',
+                        'alert_type' => 'order',
+                        'job_id' => (string) $job->id,
+                        'job_no' => (string) $job->job_no,
+                        'service_name' => (string) $job->service_name,
+                        'address' => (string) $job->address,
+                        'amount' => (string) ($job->amount ?? ''),
+                        'slot' => (string) ($job->slot ?? ''),
+                    ],
+                );
+
+            Log::info('Vendor job push dispatched', [
+                'job_id' => $job->id,
+                'partner_id' => $job->partner_id,
+                'status' => $notification?->status,
+                'delivery_report' => data_get($notification?->metadata, 'delivery_report'),
+            ]);
+        } catch (Throwable $exception) {
+            Log::error('Vendor job push failed', [
+                'job_id' => $job->id,
+                'partner_id' => $job->partner_id,
+                'error' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    public function store(Request $request)
+    {
+        $item = VendorJob::create($this->validatedData($request));
+
+        $this->clearModelCache();
+        $this->pushJobAssigned($item);
+
+        return response()->json($item, 201);
+    }
 
     public function index(Request $request)
     {
@@ -132,7 +199,7 @@ class VendorJobController extends CrudController
             ->each(function (Booking $booking) use ($partner) {
                 $metadata = $booking->metadata ?? [];
 
-                VendorJob::firstOrCreate(
+                $syncedJob = VendorJob::firstOrCreate(
                     ['job_no' => $booking->booking_no],
                     [
                         'partner_id' => $partner->id,
@@ -159,13 +226,21 @@ class VendorJobController extends CrudController
                         ],
                     ],
                 );
+
+                // A job row that did not exist yet is a brand-new assignment for this vendor.
+                if ($syncedJob->wasRecentlyCreated) {
+                    $this->pushJobAssigned($syncedJob);
+                }
             });
     }
 
     public function update(Request $request, int|string $id)
     {
-        $record = DB::transaction(function () use ($request, $id) {
+        $reassignedTo = null;
+
+        $record = DB::transaction(function () use ($request, $id, &$reassignedTo) {
             $job = VendorJob::findOrFail($id);
+            $previousPartnerId = $job->partner_id;
             $actorPartnerId = $request->integer('actor_partner_id');
 
             if ($actorPartnerId && (int) $job->partner_id !== $actorPartnerId) {
@@ -203,8 +278,18 @@ class VendorJobController extends CrudController
                 $this->recordOtpBypass($job->fresh(), $bypass);
             }
 
-            return $job->fresh();
+            $fresh = $job->fresh();
+            if ($fresh->partner_id && (int) $fresh->partner_id !== (int) $previousPartnerId) {
+                $reassignedTo = $fresh->id;
+            }
+
+            return $fresh;
         });
+
+        // Admin moved this job to a different vendor: tell that vendor's app.
+        if ($reassignedTo) {
+            $this->pushJobAssigned($record);
+        }
 
         return response()->json($record);
     }

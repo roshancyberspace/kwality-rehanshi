@@ -39,18 +39,18 @@ class DatabaseSeeder extends Seeder
         );
 
         $brandLogos = [
-            'LG' => 'https://logo.clearbit.com/lg.com',
-            'VOLTAS' => 'https://logo.clearbit.com/voltas.com',
-            'Haier' => 'https://logo.clearbit.com/haier.com',
-            'HITACHI' => 'https://logo.clearbit.com/hitachi.com',
-            'Panasonic' => 'https://logo.clearbit.com/panasonic.com',
-            'Mitsubishi Electric' => 'https://logo.clearbit.com/mitsubishielectric.com',
-            'Blue Star' => 'https://logo.clearbit.com/bluestarindia.com',
-            'Daikin' => 'https://logo.clearbit.com/daikin.com',
-            'SAMSUNG' => 'https://logo.clearbit.com/samsung.com',
-            'Godrej' => 'https://logo.clearbit.com/godrej.com',
-            'TOSHIBA' => 'https://logo.clearbit.com/toshiba.com',
-            'Whirlpool' => 'https://logo.clearbit.com/whirlpool.com',
+            'LG' => null,
+            'VOLTAS' => null,
+            'Haier' => null,
+            'HITACHI' => null,
+            'Panasonic' => null,
+            'Mitsubishi Electric' => null,
+            'Blue Star' => null,
+            'Daikin' => null,
+            'SAMSUNG' => null,
+            'Godrej' => null,
+            'TOSHIBA' => null,
+            'Whirlpool' => null,
         ];
 
         foreach (array_keys($brandLogos) as $index => $brandName) {
@@ -218,6 +218,8 @@ class DatabaseSeeder extends Seeder
             ServiceLocation::updateOrCreate(['city' => $city, 'area' => $area], ['pincode' => $pin, 'availability' => 'Available', 'professionals_count' => $pros, 'status' => 'Active']);
         }
 
+        $this->call(LucknowLocationsSeeder::class);
+
         $frontendContents = [
             ['hero', 'Quality Home services in Lucknow', 'Trained professionals for cleaning, beauty, repair, laptop repairing, painting and more, delivered at your doorstep.', 'https://forestgreen-hyena-746082.hostingersite.com/backend/public/settings-images/haircut-BippSfdv.png', ['images' => ['https://forestgreen-hyena-746082.hostingersite.com/backend/public/settings-images/ac-3-DWwe2OV-.png', 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=900&q=80'], 'stats' => [['value' => '4.8', 'label' => 'Service rating'], ['value' => '7+', 'label' => 'Live services'], ['value' => 'Admin', 'label' => 'Managed content']]]],
             ['services_section', 'What are you looking for?', 'Services', null, []],
@@ -277,6 +279,13 @@ class DatabaseSeeder extends Seeder
             ['payment_methods', 'razorpay', '0', 'boolean', ['label' => 'Razorpay', 'description' => 'Razorpay payment gateway.', 'provider' => 'razorpay', 'mode' => 'test', 'public_key' => '', 'secret_key' => '']],
             ['payment_methods', 'phonepe', '0', 'boolean', ['label' => 'PhonePe', 'description' => 'PhonePe payment gateway.', 'provider' => 'phonepe', 'mode' => 'test', 'merchant_id' => '', 'salt_key' => '', 'salt_index' => '']],
             ['payment_methods', 'paypal', '0', 'boolean', ['label' => 'PayPal', 'description' => 'PayPal payment gateway.', 'provider' => 'paypal', 'mode' => 'sandbox', 'client_id' => '', 'client_secret' => '']],
+            ['service_fee', 'enabled', '1', 'boolean', ['label' => 'Charge service fee']],
+            ['service_fee', 'label', 'Service fee', 'text', ['label' => 'Fee label']],
+            ['service_fee', 'fee_type', 'flat', 'text', ['label' => 'Fee type']],
+            ['service_fee', 'amount', '49', 'number', ['label' => 'Fee amount']],
+            ['service_fee', 'min_order', '0', 'number', ['label' => 'Minimum order for fee']],
+            ['service_fee', 'free_above', '0', 'number', ['label' => 'Free above order value']],
+            ['service_fee', 'max_fee', '0', 'number', ['label' => 'Maximum fee']],
             ['auto_assignment', 'auto_approve', '1', 'boolean', ['label' => 'Automatic Admin Approval']],
             ['auto_assignment', 'enabled', '0', 'boolean', ['label' => 'Automatic Vendor Assignment']],
             ['auto_assignment', 'delay_minutes', '2', 'number', ['label' => 'Assignment Delay (minutes)']],
@@ -300,7 +309,8 @@ class DatabaseSeeder extends Seeder
 
     private function seedPackageSections(ServicePackage $package): void
     {
-        $included = $package->included ?: $package->highlights ?: ['Inspection', 'Service delivery', 'Final quality check'];
+        // Highlights and Included are separate lists; never fill one from the other.
+        $included = $package->included ?: ['Inspection', 'Service delivery', 'Final quality check'];
         $notIncluded = $package->not_included ?: ['Spare parts', 'Extra material unless specified'];
         $process = $package->process ?: ['Book slot', 'Professional arrives', 'Service delivery', 'Final quality check'];
         $descriptionPoints = [

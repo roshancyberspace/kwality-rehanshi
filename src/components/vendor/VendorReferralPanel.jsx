@@ -13,6 +13,15 @@ const statusTone = {
   Rejected: 'bg-rose-50 text-rose-700 ring-rose-100',
 }
 
+const redeemStatusTone = {
+  Pending: 'bg-amber-50 text-amber-700 ring-amber-100',
+  Processing: 'bg-blue-50 text-blue-700 ring-blue-100',
+  Paid: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  Rejected: 'bg-rose-50 text-rose-700 ring-rose-100',
+  Failed: 'bg-rose-50 text-rose-700 ring-rose-100',
+  Hold: 'bg-slate-100 text-slate-700 ring-slate-200',
+}
+
 const statusHint = {
   Registered: 'Bonus unlocks after their first successful booking',
   'Pending Approval': 'Bonus under admin review',
@@ -23,6 +32,8 @@ const statusHint = {
 function VendorReferralPanel({ onOpenWallet }) {
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
+  const [redeemAmount, setRedeemAmount] = useState('')
+  const [isRedeeming, setIsRedeeming] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +54,28 @@ function VendorReferralPanel({ onOpenWallet }) {
 
   if (!summary) {
     return <section className="mx-auto max-w-7xl px-4 py-6 lg:px-8"><p className="text-sm font-semibold text-slate-500">Loading referrals...</p></section>
+  }
+
+  const redeem = summary.redeem
+
+  const submitRedeem = async (event) => {
+    event.preventDefault()
+    const amount = redeemAmount === '' ? null : Number(redeemAmount)
+    if (amount !== null && (!Number.isFinite(amount) || amount < redeem.min_amount || amount > redeem.available)) {
+      notify(`Enter an amount between Rs. ${redeem.min_amount} and Rs. ${redeem.available}.`, { tone: 'error' })
+      return
+    }
+    setIsRedeeming(true)
+    try {
+      const response = await vendorApi.redeemReferral(amount)
+      notify(response.message, { tone: 'success' })
+      setRedeemAmount('')
+      await load()
+    } catch (requestError) {
+      notify(requestError.errors?.amount?.[0] || requestError.message, { tone: 'error' })
+    } finally {
+      setIsRedeeming(false)
+    }
   }
 
   const code = summary.referral_code
@@ -112,12 +145,58 @@ function VendorReferralPanel({ onOpenWallet }) {
         ))}
       </div>
 
+      {redeem && (
+        <div className="grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm lg:grid-cols-[1fr_340px]">
+          <div>
+            <p className="text-xs font-black uppercase text-slate-400">Redeem referral earnings</p>
+            <p className="mt-1 text-3xl font-black text-slate-900">{formatMoney(redeem.available)}</p>
+            <p className="mt-1 text-xs font-semibold text-slate-500">
+              Available to redeem · Minimum {formatMoney(redeem.min_amount)} · Paid to your active bank account after admin approval.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
+              <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-700 ring-1 ring-amber-100">In process {formatMoney(redeem.pending)}</span>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 ring-1 ring-emerald-100">Redeemed {formatMoney(redeem.redeemed)}</span>
+            </div>
+          </div>
+          <form className="grid content-start gap-2" onSubmit={submitRedeem}>
+            <label className="text-xs font-black uppercase text-slate-400" htmlFor="referral-redeem-amount">Amount</label>
+            <input
+              className="rounded-md border border-slate-200 px-4 py-3 text-base font-black outline-none focus:border-[#67B529] disabled:bg-slate-50"
+              disabled={!redeem.can_redeem || isRedeeming}
+              id="referral-redeem-amount"
+              inputMode="decimal"
+              max={redeem.available}
+              min={redeem.min_amount}
+              onChange={(event) => setRedeemAmount(event.target.value)}
+              placeholder={`Up to ${redeem.available}`}
+              step="0.01"
+              type="number"
+              value={redeemAmount}
+            />
+            <button className="rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#5aa022] disabled:cursor-not-allowed disabled:opacity-50" disabled={!redeem.can_redeem || isRedeeming} type="submit">
+              {isRedeeming ? 'Sending request...' : redeem.can_redeem ? 'Redeem now' : `Redeem from ${formatMoney(redeem.min_amount)}`}
+            </button>
+            {onOpenWallet && <button className="text-left text-xs font-bold text-slate-500 underline" onClick={onOpenWallet} type="button">View wallet</button>}
+          </form>
+          {redeem.requests?.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-md border border-slate-100 lg:col-span-2">
+              {redeem.requests.map((item) => (
+                <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs font-semibold text-slate-600" key={item.id}>
+                  <span>{formatDate(item.requested_at)} · via {item.source === 'web' ? 'web' : 'app'}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="font-black text-slate-900">{formatMoney(item.amount)}</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ${redeemStatusTone[item.status] || redeemStatusTone.Pending}`}>{item.status}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
           <p className="text-sm font-black text-slate-900">Referral history</p>
-          {onOpenWallet && summary.stats.credited_amount > 0 && (
-            <button className="text-xs font-black text-[#2F6412] underline" onClick={onOpenWallet} type="button">Withdraw from wallet</button>
-          )}
         </div>
         {summary.history.length === 0 ? (
           <p className="p-5 text-sm font-semibold text-slate-500">No referrals yet. Share your code to get started.</p>

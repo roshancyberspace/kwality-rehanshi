@@ -25,7 +25,7 @@ function MobileBottomNav({ activePath, cartCount, isLoggedIn, onOpenAccount, onO
           >
             <span className="block">{item.label}</span>
             {item.id === 'cart' && cartCount > 0 && (
-              <span className="absolute right-3 top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#67B529] px-1 text-[10px] font-black text-white ring-2 ring-white">
+              <span className="absolute right-3 top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#3F7D17] px-1 text-[10px] font-black text-white ring-2 ring-white">
                 {cartCount > 99 ? '99+' : cartCount}
               </span>
             )}

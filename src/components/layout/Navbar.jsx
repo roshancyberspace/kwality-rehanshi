@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import AuthModal from '../auth/AuthModal'
-import MobileTabletGuestAuthBottomSheet from '../auth/MobileTabletGuestAuthBottomSheet'
+import { LazyAuthModal as AuthModal, LazyGuestAuthSheet as MobileTabletGuestAuthBottomSheet } from '../auth/LazyAuth'
 import LocationModal from './LocationModal'
 import MobilePromoCarousel from '../home/MobilePromoCarousel'
 import { buildBackendUrl } from '../../config/urls'
 import { getBrandingDisplay } from '../../utils/branding'
+import { thumbImg } from '../../utils/thumbnails'
 
 const LG_BREAKPOINT_PX = 1024
 
@@ -100,7 +100,6 @@ function Navbar({
   onSearchSuggestionSelect,
   onLocationChange,
   onLogin,
-  onLogout,
   onOpenBecomeProvider,
   onOpenCart,
   onOpenProfile,
@@ -175,7 +174,7 @@ function Navbar({
           type="button"
         >
           <span className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-xl bg-slate-50 mt-0.5 border border-slate-100/80">
-            <img className="h-full w-full object-cover" src={suggestion.image} alt="" />
+            <img className="h-full w-full object-cover" src={suggestion.image} {...thumbImg(suggestion.image, 96)} alt="" />
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-sm sm:text-[15px] text-slate-800 font-normal leading-snug">
@@ -302,8 +301,8 @@ function Navbar({
         <MobilePromoCarousel overlayTop={mobileHeroOverlay} slides={mobileBannerSlides} />
       ) : null}
 
-      <nav className={`${hasMobileHero && mobileBannerSlides?.length ? 'hidden lg:block' : ''} sticky top-0 z-20 ${mobileNavTitle ? 'bg-white border-b border-blue-100 shadow-sm' : 'bg-[#15171C]'} lg:bg-white lg:border-b lg:border-blue-100 lg:shadow-md`}>
-        <div className={`mx-auto flex max-w-7xl flex-col gap-3 px-4 pt-3 lg:flex-row lg:items-center lg:justify-between lg:px-6 lg:py-2 lg:gap-3 ${!mobileNavTitle && (mobileBanner || mobileBannerSlides?.length) ? 'pb-2 lg:pb-2' : 'pb-3 lg:pb-2'}`}>
+      <nav className={`${hasMobileHero && mobileBannerSlides?.length ? 'hidden lg:block' : ''} sticky top-0 z-20 ${mobileNavTitle ? 'bg-white border-b border-blue-100 shadow-sm' : 'bg-[#15171C]'} lg:bg-white/95 lg:backdrop-blur lg:border-b lg:border-slate-200 lg:shadow-sm`}>
+        <div className={`mx-auto flex max-w-7xl flex-col gap-3 px-4 pt-3 lg:flex-row lg:items-center lg:justify-between lg:px-6 lg:py-2.5 lg:gap-5 ${!mobileNavTitle && (mobileBanner || mobileBannerSlides?.length) ? 'pb-2 lg:pb-2' : 'pb-3 lg:pb-2.5'}`}>
           
           {/* MOBILE TOP ROW */}
           <div className="flex items-center justify-between lg:hidden min-h-[32px]">
@@ -364,47 +363,37 @@ function Navbar({
           {/* DESKTOP LOGO */}
           <div className="hidden lg:flex items-center justify-between gap-3 lg:contents">
             <button className="hidden min-w-0 items-center gap-3 text-left lg:flex shrink-0" onClick={onBackHome} type="button">
-              <img src="/logo2.png" alt="logo" className="w-[200px] h-auto object-contain" />
+              <img src="/logo2.webp" alt="KwalityCare" width="200" height="70" fetchPriority="high" className="w-[200px] h-auto object-contain" />
             </button>
           </div>
 
           {/* SEARCH & DESKTOP LOCATION */}
           <div className={`${mobileNavTitle ? 'hidden lg:grid' : 'grid'} w-full grid-cols-1 gap-2 lg:max-w-3xl lg:grid-cols-[260px_1fr] lg:gap-2.5`}>
             <button
-              className="hidden min-w-0 items-center justify-center gap-2 rounded-md border border-blue-900 bg-white px-2.5 py-2 text-left shadow-sm hover:border-green-900 lg:order-1 lg:flex lg:justify-between lg:px-3.5 lg:py-2"
+              className="group hidden min-w-0 items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left transition hover:border-[#67B529] hover:bg-white lg:order-1 lg:flex"
               onClick={() => setIsLocationModalOpen(true)}
               type="button"
             >
-              <span className="hidden min-w-0 lg:block">
-                <span className="block truncate text-xs sm:text-[13px] font-semibold">{locationLabel}</span>
+              <svg aria-hidden="true" className="h-4.5 w-4.5 shrink-0 text-[#3B7712]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+              <span className="hidden min-w-0 flex-1 lg:block">
+                <span className="block truncate text-[13px] font-medium text-slate-700">{locationLabel}</span>
               </span>
-              <span className="hidden shrink-0 text-xs font-bold lg:block">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="w-4 h-4 text-blue-900"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1118 0z"
-                  />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-              </span>
+              <svg aria-hidden="true" className="hidden h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-[#67B529] lg:block" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
             </button>
 
             <div className="relative min-w-0 lg:order-2">
               <form
-                className="flex min-w-0 items-center gap-2 rounded-xl bg-white px-3 py-2.5 shadow-sm lg:border lg:border-blue-900 lg:rounded-md lg:px-3.5 lg:py-1.5 focus-within:ring-2 focus-within:ring-[#003F86] lg:focus-within:border-[#67B529] lg:focus-within:ring-0"
+                className="flex min-w-0 items-center gap-2 rounded-xl bg-white px-3 py-2.5 shadow-sm lg:border lg:border-slate-200 lg:bg-slate-50 lg:rounded-lg lg:px-3.5 lg:py-2 lg:transition focus-within:ring-2 focus-within:ring-[#003F86] lg:hover:border-slate-300 lg:focus-within:border-[#67B529] lg:focus-within:bg-white lg:focus-within:ring-2 lg:focus-within:ring-[#67B529]/20"
                 onSubmit={submitSearch}
               >
                 <button
                   aria-label="Search services"
-                  className="grid h-5 w-5 shrink-0 place-items-center text-slate-400 lg:h-6 lg:w-6 lg:text-blue-700 lg:hover:bg-blue-50 lg:rounded-md"
+                  className="grid h-5 w-5 shrink-0 place-items-center text-slate-400 lg:h-6 lg:w-6 lg:text-[#003F86] lg:hover:bg-blue-50 lg:rounded-md"
                   type="submit"
                 >
                   <svg className="w-4 h-4 lg:w-4 lg:h-4 lg:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -414,7 +403,7 @@ function Navbar({
                   <span className="hidden lg:block relative h-3.5 w-3.5 rounded-full border-2 border-current after:absolute after:-bottom-1 after:-right-1 after:h-1.5 after:w-0.5 after:rotate-[-45deg] after:rounded-full after:bg-current" />
                 </button>
                 <input
-                  className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 lg:placeholder:text-blue-700 font-medium lg:font-normal"
+                  className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 lg:placeholder:text-slate-400 font-medium lg:font-normal"
                   placeholder={typingPlaceholder}
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
@@ -423,7 +412,7 @@ function Navbar({
                 {searchQuery && (
                   <button
                     aria-label="Clear search"
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-200 text-xs font-bold text-slate-600 lg:h-6 lg:w-6 lg:bg-blue-700 lg:text-white"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-200 text-xs font-bold text-slate-600 lg:h-6 lg:w-6 lg:bg-slate-400 lg:text-white lg:hover:bg-slate-500"
                     onClick={clearSearch}
                     type="button"
                   >
@@ -440,17 +429,17 @@ function Navbar({
             {onOpenCart && (
               <button
                 aria-label="Open cart"
-                className="relative hidden h-9.5 w-9.5 place-items-center rounded-full border border-blue-200 bg-white text-[#003F86] shadow-sm transition hover:border-[#67B529] hover:bg-blue-50 lg:grid"
+                className="relative hidden h-11 w-11 place-items-center text-[#003F86] transition hover:text-[#67B529] lg:grid"
                 onClick={onOpenCart}
                 type="button"
               >
-                <svg aria-hidden="true" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                <svg aria-hidden="true" className="h-7 w-7" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
                   <circle cx="9" cy="20" r="1.5" />
                   <circle cx="18" cy="20" r="1.5" />
                   <path d="M3 4h2l2.2 10.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 1.9-1.4L21 7H6" />
                 </svg>
                 {cartCount > 0 && (
-                  <span className="absolute -right-1.5 -top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-[#67B529] px-1 text-[10px] font-black leading-none text-white ring-2 ring-white">
+                  <span className="absolute -right-1.5 -top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-[#3F7D17] px-1 text-[10px] font-black leading-none text-white ring-2 ring-white">
                     {cartCount > 99 ? '99+' : cartCount}
                   </span>
                 )}
@@ -470,18 +459,11 @@ function Navbar({
                     <span>{profileInitials}</span>
                   )}
                 </button>
-                <button
-                  className="hidden lg:block rounded-md border border-blue-900 bg-blue-900 px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#67B529] hover:bg-[#67B529]"
-                  onClick={onLogout}
-                  type="button"
-                >
-                  Logout
-                </button>
               </div>
             )}
             {!isLoggedIn && (
               <button
-                className="rounded-md bg-blue-900 px-3.5 py-1.5 text-white hover:bg-[#67B529] text-xs lg:text-sm font-semibold"
+                className="rounded-lg bg-blue-900 px-3.5 py-1.5 text-white shadow-sm transition hover:bg-[#67B529] text-xs lg:px-6 lg:py-2 lg:text-sm font-semibold"
                 onClick={openLogin}
                 type="button"
               >

@@ -9,6 +9,7 @@ use App\Models\Partner;
 use App\Models\ServiceLocation;
 use App\Models\ServicePackage;
 use App\Models\Setting;
+use App\Models\SubService;
 use App\Models\VendorJob;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -18,6 +19,14 @@ use Throwable;
 
 class BookingAutoAssignmentManager
 {
+    /** Outcome of the last vendor push sent by assignPartner(): ['status' => sent|failed|skipped, 'message' => ...]. */
+    private ?array $lastPushResult = null;
+
+    public function lastPushResult(): ?array
+    {
+        return $this->lastPushResult;
+    }
+
     public function scheduleIfEnabled(Booking $booking): void
     {
         if (! $this->enabled()) {
@@ -404,6 +413,14 @@ class BookingAutoAssignmentManager
                 $notification = app(PushNotificationService::class)
                     ->sendBookingAssigned($partner->fresh() ?? $partner, $booking, $vendorJob);
 
+                $delivery = $notification
+                    ? \App\Models\NotificationDelivery::where('admin_notification_id', $notification->id)->latest('id')->first()
+                    : null;
+                $this->lastPushResult = [
+                    'status' => $delivery?->status ?? 'failed',
+                    'message' => $delivery?->error,
+                ];
+
                 Log::info('Vendor assignment push dispatched', [
                     'booking_id' => $booking->id,
                     'partner_id' => $partner->id,
@@ -412,6 +429,7 @@ class BookingAutoAssignmentManager
                     'delivery_report' => data_get($notification?->metadata, 'delivery_report'),
                 ]);
             } catch (Throwable $exception) {
+                $this->lastPushResult = ['status' => 'failed', 'message' => mb_substr($exception->getMessage(), 0, 200)];
                 Log::error('Vendor assignment push failed', [
                     'booking_id' => $booking->id,
                     'partner_id' => $partner->id,
@@ -522,6 +540,20 @@ class BookingAutoAssignmentManager
             && ! empty(array_intersect($requiredSubIds, $partnerSubIds));
         $hasServiceMatch = $requiredServiceIds !== [] && $partnerServiceIds !== []
             && ! empty(array_intersect($requiredServiceIds, $partnerServiceIds));
+
+        // Strict skill match: if the booking needs specific sub-services (e.g. Electrician) and the vendor has
+        // declared sub-services under that same service (e.g. only Carpenter), the vendor must NOT get the job
+        // just because the parent service matches. Vendors with no sub-service picked for it stay on the fallback.
+        if (! $hasSubMatch && $requiredSubIds !== [] && $partnerSubIds !== [] && $requiredServiceIds !== []) {
+            $declaredUnderRequiredService = SubService::query()
+                ->whereIn('id', $partnerSubIds)
+                ->whereIn('service_id', $requiredServiceIds)
+                ->exists();
+
+            if ($declaredUnderRequiredService) {
+                return null;
+            }
+        }
 
         if (! $hasSubMatch && ! $hasServiceMatch) {
             if ($partnerServiceIds === [] && $partnerSubIds === [] && $this->legacyKeywordMatch($partner, $requirements['keywords'])) {

@@ -14,10 +14,12 @@ class SubServiceController extends CrudController
 
     protected array $rules = [
         'service_id' => ['required', 'exists:services,id'],
+        'parent_id' => ['nullable', 'exists:sub_services,id'],
         'name' => ['required', 'string', 'max:255'],
         'slug' => ['nullable', 'string', 'max:255'],
         'icon' => ['nullable', 'string'],
         'description' => ['nullable', 'string'],
+        'section' => ['nullable', 'string', 'max:120'],
         'sort_order' => ['nullable', 'integer'],
         'status' => ['nullable', 'string', 'in:Active,Inactive'],
         'metadata' => ['nullable', 'array'],
@@ -35,7 +37,7 @@ class SubServiceController extends CrudController
 
     public function store(Request $request)
     {
-        $data = $this->validatedData($request);
+        $data = $this->fillSortOrder($this->validatedData($request));
         $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['name']);
         $record = SubService::create($data);
         $record->load('service');

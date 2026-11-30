@@ -4,15 +4,18 @@ import { buildVendorPublicPath, defaultMembership, IdentityCard, MembershipCerti
 import { buildBackendUrl, buildDocumentUrl, buildFrontendUrl } from '../../config/urls'
 import { playProminentOrderAlert } from '../../utils/orderAlert'
 import { vendorApi } from '../../services/vendorApi'
+import PasswordInput from '../../components/common/PasswordInput'
 import VendorHelpPanel from '../../components/vendor/VendorHelpPanel'
 import VendorKycBanner from '../../components/vendor/VendorKycBanner'
 import VendorReferralPanel from '../../components/vendor/VendorReferralPanel'
 import useRealtimeRefresh from '../../hooks/useRealtimeRefresh'
+import { askNotificationPermissionOnFirstClick, showSystemNotification } from '../../utils/backgroundAlerts'
 import { getBrandingDisplay, logoFallbackClass, logoImageClass } from '../../utils/branding'
 import { askAppConfirmation, notify } from '../../utils/feedback'
 import { resolvePartnerProfilePicturePath } from '../../utils/partnerProfile'
 import { broadcastRealtimeRefresh } from '../../utils/realtime'
 import { downloadInvoiceFile } from '../../components/profile/OrderHistorySection'
+import { getItemBuilderLines, withBuilderSummary } from '../../utils/packageBuilder'
 
 
 
@@ -65,9 +68,31 @@ const vendorNavGroups = [
   },
 ]
 
-const vendorFlatNavItems = [
-  ...vendorTopNavItems,
-  ...vendorNavGroups.flatMap((group) => group.items),
+const vendorNavGroupById = Object.fromEntries(vendorNavGroups.map((group) => [group.id, group]))
+const vendorTopNavByKey = Object.fromEntries(vendorTopNavItems.map((item) => [item.key, item]))
+
+// Sidebar order: Dashboard, Requests, Payments, KYC, then the rest.
+const vendorNavEntries = [
+  vendorTopNavByKey.dashboard,
+  vendorNavGroupById.requests,
+  vendorNavGroupById.payments,
+  vendorTopNavByKey.kyc,
+  vendorTopNavByKey.referrals,
+  vendorTopNavByKey.help,
+  vendorNavGroupById.account,
+]
+
+// Admin preview pills: Requests and Profile each cover two pages (switched inside the page); Help is left out.
+const embeddedNavItems = [
+  { key: 'dashboard', keys: ['dashboard'], label: 'Dashboard' },
+  { key: 'requests', keys: ['requests-active', 'requests-completed'], label: 'Requests' },
+  { key: 'wallet', keys: ['wallet'], label: 'Wallet' },
+  { key: 'transactions', keys: ['transactions'], label: 'Transactions' },
+  { key: 'kyc', keys: ['kyc'], label: 'KYC' },
+  { key: 'referrals', keys: ['referrals'], label: 'Referral & Bonus' },
+  { key: 'profile', keys: ['profile', 'customize'], label: 'Profile' },
+  { key: 'bank-details', keys: ['bank-details'], label: 'Bank details' },
+  { key: 'id-card', keys: ['id-card'], label: 'ID card' },
 ]
 
 const formatMoney = (value) => `Rs. ${Number(value || 0).toLocaleString('en-IN')}`
@@ -95,7 +120,7 @@ const jobToInvoiceOrder = (job) => ({
   amount: job.amount || 0,
   bookingNo: job.metadata?.booking_no || job.job_no || job.id,
   id: job.metadata?.booking_no || job.job_no || job.id,
-  items: (job.metadata?.items || []).map((item) => item.name || item.service_name || item),
+  items: (job.metadata?.items || []).map((item) => (typeof item === 'object' ? withBuilderSummary(item.name || item.service_name, item) : item)),
   metadata: job.metadata || {},
   payment: job.metadata?.payment || job.metadata?.payment_status || 'Paid',
   service: getServiceName(job),
@@ -268,10 +293,10 @@ function JobDetailsModal({ job, onClose }) {
   const customerDirectionsUrl = directionsUrl(customerLocation)
   const vendorMapUrl = mapUrl(vendorLocation)
   const photos = [
-    ['Before photos', job.metadata?.work?.before_photos || []],
-    ['After photos', job.metadata?.work?.after_photos || []],
-    ['Before videos', job.metadata?.work?.before_videos || []],
-    ['After videos', job.metadata?.work?.after_videos || []],
+    ['Before photos', job.metadata?.work?.before_photos || [], 'photo'],
+    ['After photos', job.metadata?.work?.after_photos || [], 'photo'],
+    ['Before videos', job.metadata?.work?.before_videos || [], 'video'],
+    ['After videos', job.metadata?.work?.after_videos || [], 'video'],
   ]
   const detailRows = [
     ['Customer', getCustomerName(job) || 'Not added', 'M12 12a4 4 0 1 0-8 0 8 8 0 0 0-4 7m16-7a4 4 0 1 1-8 0 8 8 0 0 1 4 7'],
@@ -329,26 +354,34 @@ function JobDetailsModal({ job, onClose }) {
                         ))}
                       </svg>
                     </span>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold uppercase text-slate-500">{label}</p>
                       <p className="mt-0.5 break-words text-sm font-semibold text-slate-950">{value}</p>
                     </div>
+                    {label === 'Phone' && <CallIconLink label="Call customer" number={getDialNumber(value)} />}
                   </div>
                 ))}
               </div>
             </section>
           </div>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {photos.map(([label, items]) => (
+            {photos.map(([label, items, fallbackKind]) => (
               <div className="rounded-lg border border-slate-200 p-4" key={label}>
                 <p className="text-sm font-black text-slate-500">{label}</p>
                 <div className="mt-3 grid grid-cols-3 gap-2">
-                  {items.map((photo, index) => (
-                    photo.kind === 'video' || String(photo.type || '').startsWith('video/')
-                      ? <video className="aspect-square rounded-md object-cover" controls key={`${photo.preview || photo.url || photo.path || photo.name}-${index}`} src={photo.preview || publicAssetUrl(photo.url || photo.path)} />
-                      : <img alt={photo.name || `${label} ${index + 1}`} className="aspect-square rounded-md object-cover" key={`${photo.preview || photo.url || photo.path || photo.name}-${index}`} src={photo.preview || publicAssetUrl(photo.url || photo.path)} />
-                  ))}
-                  {!items.length && <p className="col-span-3 text-xs font-semibold text-slate-400">No photos uploaded.</p>}
+                  {items.map((rawItem, index) => {
+                    const photo = typeof rawItem === 'string' ? { path: rawItem } : (rawItem || {})
+                    const src = photo.preview || publicAssetUrl(photo.url || photo.path)
+                    const isVideo = photo.kind === 'video' || String(photo.type || '').startsWith('video/') || (!photo.kind && fallbackKind === 'video')
+                    return isVideo
+                      ? <video className="aspect-square w-full rounded-md bg-black object-cover" controls key={`${src}-${index}`} playsInline preload="metadata" src={src} />
+                      : (
+                        <a href={src} key={`${src}-${index}`} rel="noreferrer" target="_blank" title="Open full size">
+                          <img alt={photo.name || `${label} ${index + 1}`} className="aspect-square w-full rounded-md bg-slate-100 object-cover" loading="lazy" src={src} />
+                        </a>
+                      )
+                  })}
+                  {!items.length && <p className="col-span-3 text-xs font-semibold text-slate-400">Nothing uploaded.</p>}
                 </div>
               </div>
             ))}
@@ -424,7 +457,6 @@ function AddExtraItemsModal({ job, onClose, onConfirm }) {
         price: Number(item.price || 0),
         quantity: item.quantity || 1,
         rate_item_id: item.id,
-        image: item.image || null,
         added_at: new Date().toISOString(),
         source: 'rate_list',
         status: 'pending',
@@ -479,16 +511,10 @@ function AddExtraItemsModal({ job, onClose, onConfirm }) {
                   return (
                     <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 shadow-sm hover:border-[#67B529]/50" key={item.id}>
                       <div className="flex items-center gap-3">
-                        {item.image ? (
-                          <img src={publicAssetUrl(item.image)} alt={item.name} className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200" />
-                        ) : (
-                          <div className="grid h-10 w-10 place-items-center rounded-md bg-slate-50 ring-1 ring-slate-200">
-                            <svg className="h-4 w-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 5h16v14H4z M7 16l4-4 3 3 2-2 3 3" /></svg>
-                          </div>
-                        )}
                         <div>
                           <p className="text-sm font-bold text-slate-800">{item.name}</p>
                           <p className="text-xs font-black text-[#67B529]">{formatMoney(item.price)}</p>
+                          {Number(item.labour_charge) > 0 && <p className="text-[11px] font-semibold text-slate-500">{formatMoney(item.labour_charge)} (Labour)</p>}
                         </div>
                       </div>
                       {selected ? (
@@ -518,13 +544,6 @@ function AddExtraItemsModal({ job, onClose, onConfirm }) {
                 <div className="grid gap-2">
                   {selectedItems.map((item) => (
                     <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm" key={item.cart_id}>
-                      {item.image ? (
-                        <img src={publicAssetUrl(item.image)} alt={item.name} className="h-10 w-10 shrink-0 rounded-md object-cover ring-1 ring-slate-200" />
-                      ) : (
-                        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-slate-50 ring-1 ring-slate-200">
-                          <svg className="h-4 w-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 5h16v14H4z M7 16l4-4 3 3 2-2 3 3" /></svg>
-                        </div>
-                      )}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-bold text-slate-800">{item.name}</p>
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
@@ -569,14 +588,52 @@ function AddExtraItemsModal({ job, onClose, onConfirm }) {
   )
 }
 
+const actionIconPaths = {
+  camera: <><path d="M14.5 4h-5L8 6H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3l-1.5-2Z" /><circle cx="12" cy="13" r="3.5" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  images: <><rect height="14" rx="2" width="14" x="3" y="6" /><path d="M7 3h12a2 2 0 0 1 2 2v12M3 16l4-4 4 4 3-3 3 3" /></>,
+  play: <><circle cx="12" cy="12" r="9" /><path d="m10 8.5 5 3.5-5 3.5Z" /></>,
+  video: <><rect height="12" rx="2" width="14" x="2" y="6" /><path d="m16 10 6-3v10l-6-3" /></>,
+}
+
+function ActionIcon({ name }) {
+  return (
+    <svg aria-hidden="true" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+      {actionIconPaths[name]}
+    </svg>
+  )
+}
+
+function VendorSegmented({ items, onChange, value }) {
+  return (
+    <div className="inline-flex rounded-lg bg-slate-100 p-1" role="tablist">
+      {items.map(({ key, label, count }) => (
+        <button
+          aria-selected={value === key}
+          className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${value === key ? 'bg-white text-[#2F6412] shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+          key={key}
+          onClick={() => onChange(key)}
+          role="tab"
+          type="button"
+        >
+          {label}{typeof count === 'number' ? ` (${count})` : ''}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function BrandMark({ appSettings = {}, size = 'md', tone = 'dark' }) {
   const { logoUrl } = getBrandingDisplay(appSettings)
-  return <img className="h-9 sm:h-10 w-auto max-w-[160px] object-contain" src={logoUrl || '/logo2.png'} alt="logo" />
+  return <img className="h-9 sm:h-10 w-auto max-w-[160px] object-contain" src={logoUrl || '/logo2.webp'} alt="logo" />
 }
 
 function VendorAvatar({ name, src }) {
-  if (src) {
-    return <img alt="" className="h-10 w-10 rounded-full object-cover ring-1 ring-slate-200" src={src} />
+  // Remember which URL failed so a missing/broken photo falls back to initials instead of a broken-image icon.
+  const [failedSrc, setFailedSrc] = useState('')
+
+  if (src && failedSrc !== src) {
+    return <img alt="" className="h-10 w-10 rounded-full object-cover ring-1 ring-slate-200" onError={() => setFailedSrc(src)} src={src} />
   }
 
   return <span className="grid h-10 w-10 place-items-center rounded-full bg-[#EEF9E8] text-sm font-black text-[#67B529] ring-1 ring-[#67B529]/20">{name?.slice(0, 2)?.toUpperCase() || 'VD'}</span>
@@ -656,6 +713,23 @@ const emptyBankForm = {
 
 const playVendorAlert = playProminentOrderAlert
 
+// Returns a dialable number, or '' when the value is a placeholder like "Visible after acceptance".
+const getDialNumber = (value) => {
+  const number = String(value || '').replace(/[^\d+]/g, '')
+  return number.replace(/\D/g, '').length >= 7 ? number : ''
+}
+
+function CallIconLink({ label, number }) {
+  if (!number) return null
+  return (
+    <a aria-label={label} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#67B529]/40 bg-[#EEF9E8] text-[#2F6412] hover:bg-[#E3F5DC]" href={`tel:${number}`} title={label}>
+      <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+        <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+      </svg>
+    </a>
+  )
+}
+
 function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded = false, onBackHome, onLogout, onOpenBecomeProvider }) {
   const [credentials, setCredentials] = useState({ login: '', password: '' })
   const [partner, setPartner] = useState(authenticatedVendor || null)
@@ -669,6 +743,9 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [selectedJobId, setSelectedJobId] = useState(null)
+  const [helpSubject, setHelpSubject] = useState('')
+  const availabilityBusyRef = useRef(false)
+  const adminCallNumber = String(appSettings.contact?.phone?.value || '').replace(/[^\d+]/g, '')
   const [openJobMenuId, setOpenJobMenuId] = useState('')
   const [detailsJob, setDetailsJob] = useState(null)
   const [addExtraItemsJob, setAddExtraItemsJob] = useState(null)
@@ -711,6 +788,24 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
   const assignedJobs = jobs
   const selectedJob = assignedJobs.find((job) => String(getJobId(job)) === String(selectedJobId)) || assignedJobs[0] || { metadata: {}, status: 'No request' }
 
+  // Windows/Chrome popup for new requests when the vendor panel is in a background tab or minimized.
+  const notifyNewRequests = (partnerJobs, unseenRequestIds) => {
+    if (embedded) return
+    partnerJobs
+      .filter((job) => unseenRequestIds.includes(String(getJobId(job))))
+      .slice(0, 3)
+      .forEach((job) => showSystemNotification({
+        body: [job.job_no || job.booking_no, job.service_name, job.customer_name].filter(Boolean).join(' - ') || 'Please accept or reject it.',
+        tag: `vendor-job-${getJobId(job)}`,
+        title: 'New booking assigned',
+      }))
+  }
+
+  useEffect(() => {
+    if (embedded) return undefined
+    return askNotificationPermissionOnFirstClick()
+  }, [embedded])
+
   const loadPartnerWorkspace = async (activePartner, options = {}) => {
     const poll = options.poll === true
     const jobsOnly = options.jobsOnly === true || poll
@@ -738,35 +833,30 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
       })
       if (unseenRequestIds.length) {
         playVendorAlert()
+        notifyNewRequests(partnerJobs, unseenRequestIds)
         setMessage('New booking assigned. Please accept or reject it.')
       }
       seenNewRequestIdsRef.current = new Set(newRequestIds)
       return
     }
 
-    const [walletResponse, jobsResponse, transactionsResponse, partnerResponse] = await Promise.all([
-      vendorApi.wallet(activePartner.name, activePartner.id),
-      vendorApi.jobs({ partner_id: activePartner.id }),
-      activePartner.id ? vendorApi.walletTransactions(activePartner.id).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-      activePartner.id ? vendorApi.partner(activePartner.id).catch(() => null) : Promise.resolve(null),
-    ])
+    // Fire everything at once, but paint each piece as soon as it arrives so jobs show without waiting for wallet/ledger.
+    const walletPromise = vendorApi.wallet(activePartner.name, activePartner.id)
+    const jobsPromise = vendorApi.jobs({ partner_id: activePartner.id })
+    const transactionsPromise = activePartner.id ? vendorApi.walletTransactions(activePartner.id).catch(() => ({ data: [] })) : Promise.resolve({ data: [] })
+    const partnerPromise = activePartner.id ? vendorApi.partner(activePartner.id).catch(() => null) : Promise.resolve(null)
 
-    const latestPartner = partnerResponse?.data || partnerResponse || activePartner
-    setPartner(latestPartner)
-    setIsAvailable(!['Unavailable', 'Busy'].includes(latestPartner.availability || 'Available'))
-    const partnerWallet = walletResponse.data?.[0] || null
-    const liveJobs = jobsResponse.data || []
-    const partnerJobs = liveJobs.filter((job) => {
-      const samePartnerId = job.partner_id && latestPartner.id && Number(job.partner_id) === Number(latestPartner.id)
+    const filterPartnerJobs = (liveJobs, owner) => liveJobs.filter((job) => {
+      const samePartnerId = job.partner_id && owner.id && Number(job.partner_id) === Number(owner.id)
       const text = [job.partner_name, job.metadata?.partner_name, job.metadata?.vendor_name].filter(Boolean).join(' ').toLowerCase()
-      return samePartnerId || text.includes(String(latestPartner.name || '').toLowerCase())
+      return samePartnerId || text.includes(String(owner.name || '').toLowerCase())
     })
 
+    const jobsResponse = await jobsPromise
+    const partnerJobs = filterPartnerJobs(jobsResponse.data || [], activePartner)
     const newRequestIds = partnerJobs.filter((job) => job.status === 'New request').map((job) => String(getJobId(job)))
     const unseenRequestIds = newRequestIds.filter((jobId) => !seenNewRequestIdsRef.current.has(jobId))
 
-    setWallet(partnerWallet)
-    setWalletTransactions(transactionsResponse.data || [])
     setJobs(partnerJobs)
     setSelectedJobId((currentSelectedJobId) => {
       const selectedJobStillExists = partnerJobs.some((job) => String(getJobId(job)) === String(currentSelectedJobId))
@@ -776,9 +866,17 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
     })
     if (unseenRequestIds.length) {
       playVendorAlert()
+      notifyNewRequests(partnerJobs, unseenRequestIds)
       setMessage('New booking assigned. Please accept or reject it.')
     }
     seenNewRequestIdsRef.current = new Set(newRequestIds)
+
+    const [walletResponse, transactionsResponse, partnerResponse] = await Promise.all([walletPromise, transactionsPromise, partnerPromise])
+    const latestPartner = partnerResponse?.data || partnerResponse || activePartner
+    setPartner(latestPartner)
+    setIsAvailable(!['Unavailable', 'Busy'].includes(latestPartner.availability || 'Available'))
+    setWallet(walletResponse.data?.[0] || null)
+    setWalletTransactions(transactionsResponse.data || [])
   }
 
   useEffect(() => {
@@ -791,6 +889,8 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
   useRealtimeRefresh({
     enabled: Boolean(partner?.id),
     intervalMs: 15000,
+    // Vendor app keeps checking for new requests even in a background tab / minimized Chrome.
+    pollInBackground: !embedded,
     onRefresh: ({ source } = {}) => {
       if (!partner) return Promise.resolve()
       if (source === 'poll') {
@@ -832,22 +932,28 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
   }, [partner])
 
   const toggleAvailability = async () => {
+    if (availabilityBusyRef.current) return
     if (!partner?.id) {
       setIsAvailable((current) => !current)
       return
     }
 
-    const nextAvailability = isAvailable ? 'Unavailable' : 'Available'
-    setIsLoading(true)
-    setMessage('')
+    // Flip the UI instantly; the server call runs in the background and rolls back on failure.
+    const previousPartner = partner
+    const previousAvailable = isAvailable
+    const nextAvailability = previousAvailable ? 'Unavailable' : 'Available'
+    availabilityBusyRef.current = true
+    setIsAvailable(!previousAvailable)
+    setPartner({ ...partner, availability: nextAvailability })
     try {
       const response = await vendorApi.updateAvailability(partner.id, nextAvailability)
-      setPartner(response.partner || { ...partner, availability: nextAvailability })
-      setMessage(`Availability updated to ${nextAvailability}.`)
+      if (response?.partner) setPartner(response.partner)
     } catch (error) {
+      setIsAvailable(previousAvailable)
+      setPartner(previousPartner)
       setMessage(error.message)
     } finally {
-      setIsLoading(false)
+      availabilityBusyRef.current = false
     }
   }
 
@@ -1167,7 +1273,8 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
         jobId: saved.id,
         source: 'vendor-job-update',
         status: saved.status,
-        targets: ['admin', 'customer', 'vendor'],
+        // This vendor already holds the saved job; only money screens need a reload once a job is completed.
+        targets: saved.status === 'Completed' ? ['admin', 'customer', 'vendor'] : ['admin', 'customer'],
       })
       return saved
     } catch (error) {
@@ -1721,7 +1828,10 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
 
   const renderVendorNavigation = ({ closeOnSelect = false } = {}) => (
     <div className="grid gap-1">
-      {vendorTopNavItems.map(({ icon, key, label }) => (
+      {vendorNavEntries.map((entry) => {
+        if (!entry.items) {
+          const { icon, key, label } = entry
+          return (
         <button
           className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-bold transition ${activeVendorPage === key ? 'bg-[#67B529] text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
           key={key}
@@ -1736,8 +1846,10 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
           </span>
           <span>{label}</span>
         </button>
-      ))}
-      {vendorNavGroups.map((group) => {
+          )
+        }
+
+        const group = entry
         const isActiveGroup = group.items.some((item) => item.key === activeVendorPage)
         const isOpen = isActiveGroup
 
@@ -1824,7 +1936,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
             </label>
             <label className="mt-4 block">
               <span className="text-sm font-bold">Password</span>
-              <input className="mt-2 w-full rounded-md border border-blue-200 px-4 py-3 outline-none focus:border-[#003F86]" required type="password" value={credentials.password} onChange={(event) => setCredentials((current) => ({ ...current, password: event.target.value }))} />
+              <PasswordInput className="w-full rounded-md border border-blue-200 px-4 py-3 outline-none focus:border-[#003F86]" required wrapperClassName="mt-2" value={credentials.password} onChange={(event) => setCredentials((current) => ({ ...current, password: event.target.value }))} />
             </label>
             <button className="mt-5 w-full rounded-md bg-[#003F86] px-4 py-3 text-sm font-black text-white hover:bg-[#0054A6] disabled:opacity-60" disabled={isLoading} type="submit">
               {isLoading ? 'Checking KYC...' : 'Login to vendor panel'}
@@ -1836,7 +1948,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
   }
 
   return (
-    <main className={`${embedded ? 'min-h-0 rounded-lg border border-slate-200 bg-slate-50 pb-6' : 'min-h-screen bg-slate-50 pb-10 xl:pl-64'} text-slate-800`}>
+    <main className={`${embedded ? 'min-h-0 [&>section]:px-0! [&>section]:pt-4! [&>section]:pb-0!' : 'min-h-screen bg-slate-50 pb-10 xl:pl-64'} text-slate-800`}>
       {!embedded && <header className="sticky top-0 z-20 border-b border-blue-100 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-4 lg:px-8">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
@@ -1947,15 +2059,6 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
             <nav className="flex-1 overflow-y-auto px-3 py-4">
               {renderVendorNavigation()}
             </nav>
-            <div className="border-t border-slate-200 p-3">
-              <button className="flex w-full items-center justify-center gap-2 rounded-md bg-red-700 px-3 py-2 text-xs font-black text-white hover:bg-red-800" onClick={onLogout || (() => setPartner(null))} type="button">
-                <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
-                  <path d="M12 3v9" />
-                  <path d="M7.05 7.05a7 7 0 1 0 9.9 0" />
-                </svg>
-                Logout
-              </button>
-            </div>
           </div>
         </aside>
       )}
@@ -1991,58 +2094,56 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
             <nav className="flex-1 overflow-y-auto px-3 py-4">
               {renderVendorNavigation({ closeOnSelect: true })}
             </nav>
-            <div className="border-t border-slate-200 p-3">
-              <button className="flex w-full items-center justify-center gap-2 rounded-md bg-red-700 px-3 py-2 text-xs font-black text-white hover:bg-red-800" onClick={onLogout || (() => setPartner(null))} type="button">
-                <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
-                  <path d="M12 3v9" />
-                  <path d="M7.05 7.05a7 7 0 1 0 9.9 0" />
-                </svg>
-                Logout
-              </button>
-            </div>
           </aside>
         </div>
       )}
 
       {embedded && (
-        <nav className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3">
-          {vendorFlatNavItems.map(({ key, label }) => (
-            <button className={`shrink-0 rounded-full border px-3 py-2 text-xs font-black ${activeVendorPage === key ? 'border-[#67B529]/35 bg-[#EEF9E8] text-[#67B529]' : 'border-slate-200 text-slate-600'}`} key={key} onClick={() => setActiveVendorPage(key)} type="button">
-              {label}
-            </button>
-          ))}
+        <nav className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">
+          {embeddedNavItems.map(({ key, label, keys }) => {
+            const isActive = keys.includes(activeVendorPage)
+            return (
+              <button className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${isActive ? 'border-[#67B529]/35 bg-[#EEF9E8] text-[#2F6412]' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`} key={key} onClick={() => setActiveVendorPage(keys[0])} type="button">
+                {label}
+              </button>
+            )
+          })}
         </nav>
       )}
 
       {['dashboard', 'requests-active'].includes(activeVendorPage) && <VendorKycBanner kyc={kyc} onOpenKyc={() => setActiveVendorPage('kyc')} />}
 
-      {activeVendorPage === 'help' && <VendorHelpPanel />}
+      {activeVendorPage === 'help' && <VendorHelpPanel adminPhone={appSettings.contact?.phone?.value || ''} initialSubject={helpSubject} key={helpSubject} />}
 
       {activeVendorPage === 'referrals' && <VendorReferralPanel onOpenWallet={() => setActiveVendorPage('wallet')} />}
 
       {activeVendorPage === 'dashboard' && <section id="vendor-dashboard" className="mx-auto max-w-7xl px-4 py-6 lg:px-2">
         <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-            <div className="grid gap-5 p-5 md:grid-cols-[1fr_220px] md:items-end">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#67B529]">Today overview</p>
-                <h1 className="mt-2 text-3xl font-semibold text-slate-900 sm:text-4xl">{partner.business_name || partner.name}</h1>
-                <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-slate-500">
+            <div className="relative grid gap-5 overflow-hidden p-5 md:grid-cols-[1fr_220px] md:items-end">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#67B529] to-[#003F86] transition-[clip-path] duration-500 ease-out"
+                style={{ clipPath: isAvailable ? 'inset(0 0 0 0)' : 'inset(0 100% 0 0)' }}
+              />
+              <div className="relative">
+                <p className={`text-xs font-semibold uppercase tracking-wide ${isAvailable ? 'text-white/80' : 'text-[#67B529]'} transition-colors duration-500`}>Today overview</p>
+                <h1 className={`mt-2 text-3xl font-semibold sm:text-4xl ${isAvailable ? 'text-white' : 'text-slate-900'} transition-colors duration-500`}>{partner.business_name || partner.name}</h1>
+                <p className={`mt-2 max-w-2xl text-sm font-medium leading-6 ${isAvailable ? 'text-white/85' : 'text-slate-500'} transition-colors duration-500`}>
                   {partner.skill || 'Service professional'} dashboard for accepting bookings, tracking customer visits and checking settlement.
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {services.slice(0, 4).map((service) => (
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600" key={service}>{service}</span>
+                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${isAvailable ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'} transition-colors duration-500`} key={service}>{service}</span>
                   ))}
                 </div>
               </div>
               <button
-                className={`rounded-md px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 ${isAvailable ? 'bg-[#67B529] hover:bg-[#67B529]' : 'bg-slate-700 hover:bg-slate-800'}`}
-                disabled={isLoading}
+                className={`relative rounded-md px-4 py-3 text-sm font-semibold text-white transition-colors duration-300 active:scale-[0.98] ${isAvailable ? 'bg-red-600 shadow-md hover:bg-red-700' : 'bg-slate-700 hover:bg-slate-800'}`}
                 onClick={toggleAvailability}
                 type="button"
               >
-                {isAvailable ? 'Available for jobs' : 'Go available'}
+                {isAvailable ? 'Go Offline' : 'Go available'}
               </button>
             </div>
 
@@ -2367,34 +2468,34 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
               </button>
             </div>
             <div className="mt-5 grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm font-bold text-slate-600">
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500">
                 <span>IFSC code</span>
-                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold uppercase outline-none focus:border-emerald-700" maxLength={11} onBlur={lookupBankByIfsc} onChange={(event) => setBankForm((current) => ({ ...current, ifsc: event.target.value.toUpperCase() }))} placeholder="HDFC0001234" required value={bankForm.ifsc} />
+                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal uppercase text-slate-900 outline-none focus:border-[#67B529]" maxLength={11} onBlur={lookupBankByIfsc} onChange={(event) => setBankForm((current) => ({ ...current, ifsc: event.target.value.toUpperCase() }))} placeholder="HDFC0001234" required value={bankForm.ifsc} />
               </label>
-              <label className="grid gap-2 text-sm font-bold text-slate-600">
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500">
                 <span>Bank name</span>
-                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-700" list="vendor-bank-options" onChange={(event) => { setBankSearch(event.target.value); setBankForm((current) => ({ ...current, bank_name: event.target.value })) }} placeholder="Search bank" required value={bankForm.bank_name || bankSearch} />
+                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#67B529]" list="vendor-bank-options" onChange={(event) => { setBankSearch(event.target.value); setBankForm((current) => ({ ...current, bank_name: event.target.value })) }} placeholder="Search bank" required value={bankForm.bank_name || bankSearch} />
                 <datalist id="vendor-bank-options">
                   {knownIndianBanks.map((bankName) => <option key={bankName} value={bankName} />)}
                 </datalist>
               </label>
-              <label className="grid gap-2 text-sm font-bold text-slate-600">
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500">
                 <span>Branch</span>
-                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-700" onChange={(event) => setBankForm((current) => ({ ...current, branch_name: event.target.value }))} placeholder="Auto-filled from IFSC where possible" value={bankForm.branch_name} />
+                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#67B529]" onChange={(event) => setBankForm((current) => ({ ...current, branch_name: event.target.value }))} placeholder="Auto-filled from IFSC where possible" value={bankForm.branch_name} />
               </label>
-              <label className="grid gap-2 text-sm font-bold text-slate-600">
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500">
                 <span>Account type</span>
-                <select className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-700" onChange={(event) => setBankForm((current) => ({ ...current, account_type: event.target.value }))} value={bankForm.account_type}>
+                <select className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#67B529]" onChange={(event) => setBankForm((current) => ({ ...current, account_type: event.target.value }))} value={bankForm.account_type}>
                   {['Savings', 'Current', 'Salary', 'Other'].map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
               </label>
-              <label className="grid gap-2 text-sm font-bold text-slate-600">
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500">
                 <span>Account holder</span>
-                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-700" onChange={(event) => setBankForm((current) => ({ ...current, account_holder: event.target.value }))} required value={bankForm.account_holder} />
+                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#67B529]" onChange={(event) => setBankForm((current) => ({ ...current, account_holder: event.target.value }))} required value={bankForm.account_holder} />
               </label>
-              <label className="grid gap-2 text-sm font-bold text-slate-600">
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500">
                 <span>Account number</span>
-                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-700" inputMode="numeric" onChange={(event) => setBankForm((current) => ({ ...current, account_number: event.target.value.replace(/\D/g, '') }))} required value={bankForm.account_number} />
+                <input className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#67B529]" inputMode="numeric" onChange={(event) => setBankForm((current) => ({ ...current, account_number: event.target.value.replace(/\D/g, '') }))} required value={bankForm.account_number} />
               </label>
               <label className="flex items-center gap-2 text-sm font-bold text-slate-600 md:col-span-2">
                 <input checked={bankForm.make_active} onChange={(event) => setBankForm((current) => ({ ...current, make_active: event.target.checked }))} type="checkbox" />
@@ -2404,6 +2505,16 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
           </form>
         )}
       </section>}
+
+      {['profile', 'customize'].includes(activeVendorPage) && (
+        <div className="mx-auto max-w-7xl px-4 pt-5 lg:px-8">
+          <VendorSegmented
+            items={[{ key: 'profile', label: 'Profile update' }, { key: 'customize', label: 'Customize' }]}
+            onChange={selectVendorPage}
+            value={activeVendorPage}
+          />
+        </div>
+      )}
 
       {activeVendorPage === 'profile' && <section id="vendor-profile" className="mx-auto grid max-w-7xl gap-5 px-4 py-6 lg:grid-cols-[1fr_360px] lg:px-8">
         <input accept="image/*" className="hidden" onChange={uploadProfilePicture} ref={profilePictureInputRef} type="file" />
@@ -2429,10 +2540,10 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
               ['pincode', 'Pincode'],
               ['service_experience_years', 'Experience years'],
             ].map(([name, label]) => (
-              <label className="grid gap-2 text-sm font-bold text-slate-600" key={name}>
+              <label className="grid gap-1.5 text-xs font-medium text-slate-500" key={name}>
                 <span>{label}</span>
                 <input
-                  className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-slate-800"
+                  className="rounded-md border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#67B529]"
                   name={name}
                   onChange={(event) => setProfileForm((current) => ({ ...current, [name]: event.target.value }))}
                   type={name === 'email' ? 'email' : name === 'service_experience_years' ? 'number' : 'text'}
@@ -2600,9 +2711,14 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
             <p className="text-sm font-black uppercase text-[#67B529]">Assigned requests</p>
             <h2 className="mt-1 text-2xl font-semibold text-slate-900">{activeVendorPage === 'requests-completed' ? 'Completed requests' : 'Active work queue'}</h2>
           </div>
-          <span className="w-fit rounded-full bg-white px-3 py-1 text-xs font-black text-slate-600 ring-1 ring-slate-200">
-            {requestVisibleJobs.length} {activeVendorPage === 'requests-completed' ? 'completed' : 'active'} in panel
-          </span>
+          <VendorSegmented
+            items={[
+              { count: activeRequestJobs.length, key: 'requests-active', label: 'Active' },
+              { count: completedRequestJobs.length, key: 'requests-completed', label: 'Completed' },
+            ]}
+            onChange={selectVendorPage}
+            value={activeVendorPage}
+          />
         </div>
 
         <div className={requestVisibleJobs.length > 0 && !isCompletedRequestsPage ? 'grid gap-5 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] lg:items-start' : ''}>
@@ -2756,7 +2872,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
 
               return (
                 <>
-                  <div className="border-b border-slate-200 p-4">
+                  <div className="border-b border-slate-200 px-4 py-3">
                     <button
                       className="mb-3 flex items-center gap-1.5 rounded-lg border border-[#67B529]/30 bg-[#EEF9E8] px-3 py-1.5 text-xs font-black text-[#67B529] hover:bg-[#E3F5DC] lg:hidden"
                       onClick={() => {
@@ -2772,8 +2888,8 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{getJobId(requestSelectedJob)}</p>
-                        <h2 className="text-2xl font-semibold text-slate-900">{getServiceName(requestSelectedJob)}</h2>
-                        <p className="mt-1 text-sm font-semibold text-slate-500">Current status: <span className="text-[#67B529]">{requestSelectedJob.status}</span></p>
+                        <h2 className="text-lg font-semibold text-slate-900 sm:text-xl">{getServiceName(requestSelectedJob)}</h2>
+                        <p className="mt-0.5 text-xs font-semibold text-slate-500">Current status: <span className="text-[#67B529]">{requestSelectedJob.status}</span></p>
                       </div>
                       <div className="flex items-center gap-2">
                         {['Started', 'In progress'].includes(requestSelectedJob.status) && (
@@ -2807,21 +2923,24 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                     </div>
                   </div>
 
-                  <div className="grid gap-5 p-5 xl:grid-cols-[minmax(0,1fr)_330px]">
-                    <div className="grid gap-4">
-                      <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="grid gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start">
+                    <div className="grid content-start gap-3">
+                      <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
                         <div className="flex flex-wrap items-start justify-between gap-4">
-                          <div className="min-w-[220px]">
+                          <div className="min-w-[180px]">
                             <p className="text-xs font-black uppercase text-slate-400">Customer</p>
-                            <h3 className="mt-1 text-2xl font-semibold leading-8 text-slate-950">{getCustomerName(requestSelectedJob) || 'Not added'}</h3>
-                            <p className="mt-1 text-base font-semibold text-slate-600">{requestSelectedJob.metadata?.customer_phone || requestSelectedJob.metadata?.phone || 'Phone visible after acceptance'}</p>
+                            <h3 className="mt-0.5 text-lg font-semibold leading-7 text-slate-950">{getCustomerName(requestSelectedJob) || 'Not added'}</h3>
+                            <div className="mt-1 flex items-center gap-2">
+                              <p className="text-sm font-semibold text-slate-600">{requestSelectedJob.metadata?.customer_phone || requestSelectedJob.metadata?.phone || 'Phone visible after acceptance'}</p>
+                              <CallIconLink label="Call customer" number={getDialNumber(requestSelectedJob.metadata?.customer_phone || requestSelectedJob.metadata?.phone)} />
+                            </div>
                           </div>
                           <span className={`rounded-full px-3 py-1 text-xs font-black ring-1 ${statusStyles[requestSelectedJob.status] || 'bg-slate-100 text-slate-600 ring-slate-200'}`}>{requestSelectedJob.status}</span>
                         </div>
-                        <div className="mt-5 grid gap-3 md:grid-cols-3">
-                          <div className="rounded-md bg-white px-4 py-3 ring-1 ring-slate-200">
+                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          <div className="rounded-md bg-white px-3 py-2 ring-1 ring-slate-200">
                             <p className="text-xs font-black uppercase text-slate-400">Slot</p>
-                            <p className="text-base text-slate-900">
+                            <p className="text-sm font-semibold text-slate-900">
                               {requestSelectedJob.slot
                                 ? new Date(requestSelectedJob.slot).toLocaleString('en-IN', {
                                   day: '2-digit',
@@ -2834,21 +2953,21 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                                 : 'Pending'}
                             </p>
                           </div>
-                          <div className="rounded-md bg-white px-4 py-3 ring-1 ring-slate-200">
+                          <div className="rounded-md bg-white px-3 py-2 ring-1 ring-slate-200">
                             <p className="text-xs font-black uppercase text-slate-400">Amount</p>
-                            <p className="text-base  text-slate-900">{formatMoney(requestSelectedJob.amount)}</p>
+                            <p className="text-sm font-semibold text-slate-900">{formatMoney(requestSelectedJob.amount)}</p>
                           </div>
-                          <div className="rounded-md bg-white px-4 py-3 ring-1 ring-slate-200">
+                          <div className="rounded-md bg-white px-3 py-2 ring-1 ring-slate-200">
                             <p className="text-xs font-black uppercase text-slate-400">Payment</p>
-                            <p className="break-words text-base  leading-6 text-slate-900">{requestSelectedJob.metadata?.payment || 'Payment pending'}</p>
+                            <p className="break-words text-sm font-semibold leading-5 text-slate-900">{requestSelectedJob.metadata?.payment || 'Payment pending'}</p>
                           </div>
                         </div>
                       </section>
 
-                      <section className="rounded-lg border border-slate-200 bg-white p-4">
+                      <section className="rounded-lg border border-slate-200 bg-white p-3.5">
                         <p className="text-xs font-black uppercase text-slate-400">Service address</p>
-                        <p className="mt-2 break-words text-xl font-semibold leading-8 text-slate-950">{requestSelectedJob.address || 'Address not added'}</p>
-                        <div className="mt-4">
+                        <p className="mt-1 break-words text-base font-semibold leading-6 text-slate-950">{requestSelectedJob.address || 'Address not added'}</p>
+                        <div className="mt-2">
                           <a
                             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
                               formatLocation(getCustomerLocation(requestSelectedJob))
@@ -2857,7 +2976,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-2 text-sm font-semibold text-[#67B529] hover:text-[#67B529] hover:underline"
                           >
-                            📍 View Customer Location on Google Maps
+                            📍 Open in Google Maps
                           </a>
                         </div>
                       </section>
@@ -2868,7 +2987,12 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                           <div className="mt-3 grid gap-2">
                             {requestSelectedJob.metadata.items.map((item, idx) => (
                               <div className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2 ring-1 ring-slate-200" key={item.id || item.cart_id || idx}>
-                                <span className="text-sm font-semibold text-slate-900">{typeof item === 'object' ? item.name || item.service_name : item}</span>
+                                <span className="min-w-0 text-sm font-semibold text-slate-900">
+                                  {typeof item === 'object' ? item.name || item.service_name : item}
+                                  {typeof item === 'object' ? getItemBuilderLines(item).map((line) => (
+                                    <span className="mt-0.5 block text-xs font-normal text-slate-500" key={line}>{line}</span>
+                                  )) : null}
+                                </span>
                                 {typeof item === 'object' && (
                                   <span className="text-sm font-black text-[#67B529]">
                                     {formatMoney(Number(item.price || 0) * Number(item.quantity || 1))}
@@ -2922,58 +3046,32 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                         </section>
                       )}
 
-                      <section className="rounded-lg border border-slate-200 bg-white p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-black uppercase text-slate-400">Amount split</p>
-                            <h3 className=" text-lg font-semibold text-slate-950">Payment and commission</h3>
-                          </div>
-                          <span className="rounded-full bg-slate-50 px-3 py-1 text-xs font-black text-slate-600 ring-1 ring-slate-200">
-                            {requestSelectedJob.status === 'Completed' ? 'Posted' : 'Estimated'}
-                          </span>
-                        </div>
-                        <div className="mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-                          <div className="rounded-md bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
-                            <p className="text-xs font-black uppercase text-slate-400">Revenue</p>
-                            <p className="mt-1 text-lg  text-slate-950">{formatMoney(moneySummary.gross)}</p>
-                          </div>
-                         
-                          <div className="rounded-md bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
-                            <p className="text-xs font-black uppercase text-slate-400">Tax</p>
-                            <p className="mt-1 text-lg  text-slate-950">{formatMoney(moneySummary.tax)}</p>
-                          </div>
-                          <div className="rounded-md bg-[#EEF9E8] px-4 py-3 ring-1 ring-[#67B529]/20">
-                            <p className="text-xs font-black uppercase text-[#67B529]">Earning</p>
-                            <p className="mt-1 text-lg   text-[#2F6412]">{formatMoney(moneySummary.vendorAmount)}</p>
-                          </div>
-                        </div>
-                      </section>
                     </div>
 
-                    <aside className="rounded-lg border border-slate-200 bg-white p-5 xl:sticky xl:top-24">
-                      <p className="text-sm font-black uppercase text-slate-500">Action required</p>
-                      <div className="mt-4 grid gap-3">
+                    <aside className="rounded-lg border border-slate-200 bg-white p-4 xl:sticky xl:top-24">
+                      <p className="text-xs font-black uppercase tracking-wide text-slate-500">Action required</p>
+                      <div className="mt-3 grid gap-2.5">
                          
                         {managedJob.status === 'Accepted' && (
                           <>
                             <div className="grid grid-cols-2 gap-2">
-                              <label className={`rounded-md px-4 py-3 text-center text-sm font-semibold text-white ${isUploadingBefore ? 'cursor-not-allowed bg-slate-500' : 'cursor-pointer bg-slate-900 hover:bg-slate-800'}`}>
-                                {isUploadingBefore ? 'Uploading...' : 'Click photo'}
+                              <label className={`rounded-md flex items-center justify-center gap-2 px-4 py-3 text-center text-sm font-semibold text-white ${isUploadingBefore ? 'cursor-not-allowed bg-slate-500' : 'cursor-pointer bg-slate-900 hover:bg-slate-800'}`}>
+                                <ActionIcon name="camera" />{isUploadingBefore ? 'Uploading...' : 'Click photo'}
                                 <input accept="image/*" capture="environment" className="hidden" disabled={isLoading} onChange={(event) => {
                                   uploadWorkMedia('before', event.target.files)
                                   event.target.value = ''
                                 }} type="file" />
                               </label>
-                              <label className={`rounded-md border border-slate-200 px-4 py-3 text-center text-sm font-semibold ${isUploadingBefore ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
-                                {isUploadingBefore ? 'Uploading...' : 'Photos'}
+                              <label className={`rounded-md border border-slate-200 flex items-center justify-center gap-2 px-4 py-3 text-center text-sm font-semibold ${isUploadingBefore ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
+                                <ActionIcon name="images" />{isUploadingBefore ? 'Uploading...' : 'Photos'}
                                 <input accept="image/*" className="hidden" disabled={isLoading} multiple onChange={(event) => {
                                   uploadWorkMedia('before', event.target.files)
                                   event.target.value = ''
                                 }} type="file" />
                               </label>
                             </div>
-                            <label className={`rounded-md border border-slate-200 px-4 py-3 text-center text-sm font-semibold ${isUploadingBefore ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
-                              {isUploadingBefore ? 'Uploading video...' : 'Upload start video'}
+                            <label className={`rounded-md border border-slate-200 flex items-center justify-center gap-2 px-4 py-3 text-center text-sm font-semibold ${isUploadingBefore ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
+                              <ActionIcon name="video" />{isUploadingBefore ? 'Uploading video...' : 'Upload start video'}
                               <input accept="video/*" className="hidden" disabled={isLoading} multiple onChange={(event) => {
                                 uploadWorkMedia('before', event.target.files)
                                 event.target.value = ''
@@ -2981,35 +3079,36 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                             </label>
                             <WorkUploadIndicator text={activeUploadText && isUploadingBefore ? activeUploadText : ''} />
                             <p className="text-xs font-black text-slate-500">Start proof: {(managedJob.metadata?.work?.before_photos || []).length} photos/images, {(managedJob.metadata?.work?.before_videos || []).length} videos uploaded. Minimum 1 file required.</p>
-                            <button className="rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={isLoading || !countPhaseMedia(managedJob, 'before')} onClick={startWork} type="button">
+                            <button className="flex items-center justify-center gap-2 rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={isLoading || !countPhaseMedia(managedJob, 'before')} onClick={startWork} type="button">
+                              <ActionIcon name="play" />
                               Start work timer
                             </button>
                           </>
                         )}
                         {['Started', 'In progress'].includes(managedJob.status) && (
                           <>
-                            <div className="rounded-md bg-blue-50 px-4 py-3 ring-1 ring-blue-100">
-                              <p className="text-xs font-black uppercase text-blue-500">Work timer running</p>
-                              <p className="mt-1 text-3xl font-black text-blue-800">{formatDuration(getWorkElapsedSeconds(managedJob, timerNow))}</p>
-                              <p className="mt-1 text-xs font-semibold text-blue-700">Customer OTP is required before final proof upload.</p>
+                            <div className="rounded-lg bg-blue-50 px-3.5 py-2.5 ring-1 ring-blue-100">
+                              <p className="text-[11px] font-black uppercase text-blue-500">Work timer running</p>
+                              <p className="text-2xl font-black tabular-nums text-blue-800">{formatDuration(getWorkElapsedSeconds(managedJob, timerNow))}</p>
+                              <p className="mt-0.5 text-xs font-semibold text-blue-700">Customer OTP is required before final proof upload.</p>
                             </div>
                             {completionOtpJobId === getJobId(managedJob) ? (
                               <div className="grid gap-2">
-                                <input className="rounded-md border border-slate-200 px-4 py-3 text-base font-black tracking-widest outline-none focus:border-[#67B529]" inputMode="numeric" maxLength={6} onChange={(event) => setCompletionOtpInput(event.target.value)} placeholder="Enter customer OTP" value={completionOtpInput} />
-                                <button className="rounded-md bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60" disabled={isLoading || !completionOtpInput.trim()} onClick={verifyCompletionOtp} type="button">
+                                <input className="rounded-lg border border-slate-200 px-3 py-2.5 text-center text-base font-black tracking-[0.3em] outline-none focus:border-[#67B529]" inputMode="numeric" maxLength={6} onChange={(event) => setCompletionOtpInput(event.target.value)} placeholder="Enter customer OTP" value={completionOtpInput} />
+                                <button className="rounded-lg bg-[#67B529] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#5aa022] disabled:cursor-not-allowed disabled:opacity-50" disabled={isLoading || !completionOtpInput.trim()} onClick={verifyCompletionOtp} type="button">
                                   Verify OTP
                                 </button>
                                 {otpBypassOpen ? (
-                                  <div className="grid gap-2 rounded-md bg-amber-50 p-3 ring-1 ring-amber-200">
-                                    <p className="text-xs font-black uppercase text-amber-700">Complete without OTP</p>
-                                    <textarea className="min-h-[72px] rounded-md border border-amber-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-amber-500" maxLength={300} onChange={(event) => setOtpBypassReason(event.target.value)} placeholder="Reason, e.g. Customer is not providing the OTP." value={otpBypassReason} />
+                                  <div className="grid gap-2 rounded-lg bg-amber-50 p-3 ring-1 ring-amber-200">
+                                    <p className="text-[11px] font-black uppercase text-amber-700">Complete without OTP</p>
+                                    <textarea className="min-h-[60px] resize-none rounded-md border border-amber-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-amber-500" maxLength={300} onChange={(event) => setOtpBypassReason(event.target.value)} placeholder="Reason, e.g. Customer is not providing the OTP." value={otpBypassReason} />
                                     <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
                                       <input checked={otpBypassFlag} onChange={(event) => setOtpBypassFlag(event.target.checked)} type="checkbox" />
                                       Flag this customer for admin review
                                     </label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <button className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700" onClick={() => setOtpBypassOpen(false)} type="button">Cancel</button>
-                                      <button className="rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60" disabled={isLoading || otpBypassReason.trim().length < 5} onClick={completeWithoutOtp} type="button">Continue without OTP</button>
+                                    <div className="grid grid-cols-[auto_1fr] gap-2">
+                                      <button className="rounded-md border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => setOtpBypassOpen(false)} type="button">Cancel</button>
+                                      <button className="whitespace-nowrap rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50" disabled={isLoading || otpBypassReason.trim().length < 5} onClick={completeWithoutOtp} type="button">Continue without OTP</button>
                                     </div>
                                   </div>
                                 ) : (
@@ -3019,7 +3118,7 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                                 )}
                               </div>
                             ) : (
-                              <button className="rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={isLoading} onClick={() => {
+                              <button className="flex items-center justify-center gap-2 rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={isLoading} onClick={() => {
                                 setCompletionOtpJobId(getJobId(managedJob))
                                 setCompletionOtpInput('')
                               }} type="button">
@@ -3031,23 +3130,23 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                         {managedJob.status === 'OTP verified' && (
                           <>
                             <div className="grid grid-cols-2 gap-2">
-                              <label className={`rounded-md px-4 py-3 text-center text-sm font-semibold text-white ${isUploadingAfter ? 'cursor-not-allowed bg-slate-500' : 'cursor-pointer bg-slate-900 hover:bg-slate-800'}`}>
-                                {isUploadingAfter ? 'Uploading...' : 'Click photo'}
+                              <label className={`rounded-md flex items-center justify-center gap-2 px-4 py-3 text-center text-sm font-semibold text-white ${isUploadingAfter ? 'cursor-not-allowed bg-slate-500' : 'cursor-pointer bg-slate-900 hover:bg-slate-800'}`}>
+                                <ActionIcon name="camera" />{isUploadingAfter ? 'Uploading...' : 'Click photo'}
                                 <input accept="image/*" capture="environment" className="hidden" disabled={isLoading} onChange={(event) => {
                                   uploadWorkMedia('after', event.target.files)
                                   event.target.value = ''
                                 }} type="file" />
                               </label>
-                              <label className={`rounded-md border border-slate-200 px-4 py-3 text-center text-sm font-semibold ${isUploadingAfter ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
-                                {isUploadingAfter ? 'Uploading...' : 'Photos'}
+                              <label className={`rounded-md border border-slate-200 flex items-center justify-center gap-2 px-4 py-3 text-center text-sm font-semibold ${isUploadingAfter ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
+                                <ActionIcon name="images" />{isUploadingAfter ? 'Uploading...' : 'Photos'}
                                 <input accept="image/*" className="hidden" disabled={isLoading} multiple onChange={(event) => {
                                   uploadWorkMedia('after', event.target.files)
                                   event.target.value = ''
                                 }} type="file" />
                               </label>
                             </div>
-                            <label className={`rounded-md border border-slate-200 px-4 py-3 text-center text-sm font-semibold ${isUploadingAfter ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
-                              {isUploadingAfter ? 'Uploading video...' : 'Upload final video'}
+                            <label className={`rounded-md border border-slate-200 flex items-center justify-center gap-2 px-4 py-3 text-center text-sm font-semibold ${isUploadingAfter ? 'cursor-not-allowed bg-slate-100 text-slate-400' : 'cursor-pointer text-slate-700 hover:bg-slate-50'}`}>
+                              <ActionIcon name="video" />{isUploadingAfter ? 'Uploading video...' : 'Upload final video'}
                               <input accept="video/*" className="hidden" disabled={isLoading} multiple onChange={(event) => {
                                 uploadWorkMedia('after', event.target.files)
                                 event.target.value = ''
@@ -3075,8 +3174,9 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                                 <span>COD payment received from customer</span>
                               </label>
                             )}
-                            <button className="rounded-md bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#67B529] disabled:opacity-60" disabled={isLoading || !countPhaseMedia(managedJob, 'after') || !vendorReview.text.trim() || (selectedJobIsCod && !selectedJobCodPaid)} onClick={completeJobWithReview} type="button">
-                              Submit review & complete booking
+                            <button className="flex items-center justify-center gap-2 rounded-lg bg-[#67B529] px-4 py-3 text-sm font-semibold text-white hover:bg-[#5aa022] disabled:cursor-not-allowed disabled:opacity-50" disabled={isLoading || !countPhaseMedia(managedJob, 'after') || !vendorReview.text.trim() || (selectedJobIsCod && !selectedJobCodPaid)} onClick={completeJobWithReview} type="button">
+                              <ActionIcon name="check" />
+                              <span className="whitespace-nowrap">Submit &amp; complete booking</span>
                             </button>
                           </>
                         )}
@@ -3086,10 +3186,33 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                           </span>
                         )}
                         <div className="grid grid-cols-2 gap-2">
-                          <button className="rounded-md border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" type="button">
-                            Call
-                          </button>
-                          <button className="rounded-md border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" type="button">
+                          <a
+                            className="flex items-center justify-center gap-2 rounded-lg border border-[#67B529]/40 bg-[#EEF9E8] px-4 py-2.5 text-sm font-semibold text-[#2F6412] hover:bg-[#E3F5DC]"
+                            href={adminCallNumber ? `tel:${adminCallNumber}` : undefined}
+                            onClick={(event) => {
+                              if (!adminCallNumber) {
+                                event.preventDefault()
+                                setMessage('Support number is not set yet. Please contact admin.')
+                              }
+                            }}
+                          >
+                            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                              <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+                            </svg>
+                            Call admin
+                          </a>
+                          <button
+                            className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            onClick={() => {
+                              setHelpSubject(`Help needed for job ${getJobId(managedJob)}`)
+                              setActiveVendorPage('help')
+                            }}
+                            type="button"
+                          >
+                            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24">
+                              <circle cx="12" cy="12" r="10" />
+                              <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4M12 17h.01" />
+                            </svg>
                             Help
                           </button>
                         </div>
@@ -3253,24 +3376,23 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
 
       {activeVendorPage === 'transactions' && <section id="vendor-transactions" className="mx-auto max-w-7xl px-4 py-6 lg:px-8">
         <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-[#67B529]/20 bg-gradient-to-r from-emerald-100 via-teal-50 to-cyan-100 p-5">
-            <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                ['Total credit', transactionTotals.credit, 'text-[#67B529]'],
-                ['Total debit', transactionTotals.debit, 'text-rose-600'],
-                ['Paid / success', transactionTotals.paid, 'text-sky-600'],
-                ['Unpaid / pending', transactionTotals.unpaid, 'text-amber-500'],
-              ].map(([label, value, tone]) => (
-                <div className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-[#67B529]/20" key={label}>
-                  <p className="text-xs font-black uppercase text-slate-600">{label}</p>
-                  <p className={`mt-1 text-2xl font-black ${tone}`}>{formatMoney(value)}</p>
-                </div>
-              ))}
-            </div>
+          {/* Totals as one flat strip (no cards inside the card). */}
+          <div className="grid grid-cols-2 border-b border-slate-200 xl:grid-cols-4">
+            {[
+              ['Total credit', transactionTotals.credit, 'text-emerald-600'],
+              ['Total debit', transactionTotals.debit, 'text-rose-500'],
+              ['Paid / success', transactionTotals.paid, 'text-sky-600'],
+              ['Unpaid / pending', transactionTotals.unpaid, 'text-amber-600'],
+            ].map(([label, value, tone], index) => (
+              <div className={`px-5 py-3.5 ${index % 2 ? 'border-l border-slate-100' : ''} ${index > 1 ? 'border-t border-slate-100 xl:border-t-0' : ''} ${index === 2 ? 'xl:border-l' : ''}`} key={label}>
+                <p className="text-xs font-medium text-slate-500">{label}</p>
+                <p className={`mt-0.5 text-xl font-semibold ${tone}`}>{formatMoney(value)}</p>
+              </div>
+            ))}
           </div>
           <div className="max-h-[560px] overflow-auto custom-thin-scrollbar" onScroll={loadMoreTransactions}>
             <div className="min-w-[980px]">
-              <div className="sticky top-0 z-10 grid grid-cols-[130px_1.2fr_1fr_120px_120px_120px_140px] border-b border-slate-200 bg-slate-100 px-5 py-3 text-xs font-semibold uppercase text-slate-700 shadow-sm">
+              <div className="sticky top-0 z-10 grid grid-cols-[130px_1.2fr_1fr_120px_120px_120px_140px] border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-xs font-medium text-slate-500">
                 <span>Date</span>
                 <span>Description</span>
                 <span>Reference</span>
@@ -3280,18 +3402,18 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                 <span className="text-right">Status</span>
               </div>
               {visibleTransactionRows.map((row) => (
-                <div className="grid grid-cols-[130px_1.2fr_1fr_120px_120px_120px_140px] items-center border-t border-slate-100 px-5 py-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" key={row.id}>
-                  <span className="text-xs font-bold text-slate-500">{formatDateTime(row.date)}</span>
+                <div className="grid grid-cols-[130px_1.2fr_1fr_120px_120px_120px_140px] items-center border-t border-slate-100 px-5 py-3 text-sm text-slate-600 hover:bg-slate-50" key={row.id}>
+                  <span className="text-xs text-slate-500">{formatDateTime(row.date)}</span>
                   <div className="min-w-0">
-                    <p className="truncate font-black text-slate-900">{row.type}</p>
-                    <p className="truncate text-xs font-semibold text-slate-500">{row.service}</p>
+                    <p className="truncate font-medium text-slate-700">{row.type}</p>
+                    <p className="truncate text-xs text-slate-400">{row.service}</p>
                   </div>
-                  <span className="font-bold text-slate-600">{row.jobId}</span>
-                  <span className={`w-fit rounded-full px-2.5 py-1 text-[11px] font-black ${row.direction === 'Credit' ? 'bg-[#EEF9E8] text-[#67B529] ring-1 ring-[#67B529]/20' : 'bg-rose-50 text-rose-700 ring-1 ring-rose-100'}`}>{row.direction}</span>
-                  <span className="text-right font-black text-rose-700">{row.direction === 'Debit' ? formatMoney(row.amount) : '-'}</span>
-                  <span className="text-right font-black text-[#67B529]">{row.direction === 'Credit' ? formatMoney(row.amount) : '-'}</span>
+                  <span className="text-slate-600">{row.jobId}</span>
+                  <span className={`w-fit rounded-full px-2.5 py-0.5 text-xs font-medium ${row.direction === 'Credit' ? 'bg-[#EEF9E8] text-[#67B529] ring-1 ring-[#67B529]/20' : 'bg-rose-50 text-rose-700 ring-1 ring-rose-100'}`}>{row.direction}</span>
+                  <span className="text-right font-medium text-rose-600">{row.direction === 'Debit' ? formatMoney(row.amount) : '-'}</span>
+                  <span className="text-right font-medium text-emerald-600">{row.direction === 'Credit' ? formatMoney(row.amount) : '-'}</span>
                   <span className="text-right">
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${['Paid', 'Success'].includes(row.status)
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${['Paid', 'Success'].includes(row.status)
                         ? 'bg-[#EEF9E8] text-[#67B529] ring-1 ring-[#67B529]/20'
                         : row.status === 'Unpaid'
                           ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-100'
@@ -3301,17 +3423,17 @@ function VendorDashboardPage({ appSettings = {}, authenticatedVendor, embedded =
                 </div>
               ))}
               {visibleTransactionRows.length < transactionRows.length && (
-                <div className="border-t border-slate-100 px-5 py-4 text-center text-xs font-black uppercase text-slate-500">
+                <div className="border-t border-slate-100 px-5 py-3 text-center text-xs font-medium text-slate-400">
                   Scroll down to load more
                 </div>
               )}
-              {!transactionRows.length && <p className="border-t border-slate-100 px-5 py-6 text-sm font-semibold text-slate-500">No transaction history yet.</p>}
+              {!transactionRows.length && <p className="border-t border-slate-100 px-5 py-6 text-sm text-slate-500">No transaction history yet.</p>}
             </div>
           </div>
-          <div className="border-t border-slate-200 bg-slate-50 px-5 py-4">
-            <div className="flex flex-col gap-2 text-sm font-semibold text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+          <div className="border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex flex-col gap-2 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
               <span>Net payable after debit</span>
-              <span className="text-xl font-black text-slate-950">{formatMoney(Math.max(0, transactionTotals.credit - transactionTotals.debit))}</span>
+              <span className="text-lg font-semibold text-slate-700">{formatMoney(Math.max(0, transactionTotals.credit - transactionTotals.debit))}</span>
             </div>
           </div>
         </section>

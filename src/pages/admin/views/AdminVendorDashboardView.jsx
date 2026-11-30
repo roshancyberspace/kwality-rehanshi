@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Panel } from '../../../components/admin/AdminUI'
 import VendorDashboardPage from '../../vendor/VendorDashboardPage'
 import { adminApi } from '../../../services/adminApi'
 import { notify } from '../../../utils/feedback'
@@ -45,8 +44,9 @@ function AdminVendorDashboardView({ appSettings = {} }) {
   )
 
   return (
-    <Panel>
-      <div className="grid gap-4 p-4">
+    // Single white surface: no extra card around the embedded dashboard.
+    <section className="rounded-lg border border-[#67B529]/20 bg-white shadow-sm">
+      <div className="grid gap-4 p-4 sm:p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <label className="block md:min-w-80">
             <span className="text-sm font-semibold text-slate-700">Select vendor</span>
@@ -83,7 +83,7 @@ function AdminVendorDashboardView({ appSettings = {} }) {
           </div>
         )}
       </div>
-    </Panel>
+    </section>
   )
 }
 
